@@ -356,6 +356,40 @@ async function run() {
     return !patches.some((p) => /^users\/uid-[as]$/.test(p[0]));
   });
 
+  results.push('\nAN ACCOUNT ADDED BY EMAIL');
+  signInAs('admin', 'kasun.perera@efpl.org');
+  Store.add('users', { id: 'usr_pre', email: 'new.keeper@efpl.org', name: 'New Keeper', role: 'storekeeper', active: true });
+  FB.get = async (p) => (p === 'users' ? { 'uid-new': { email: 'new.keeper@efpl.org', active: true, updatedAt: new Date().toISOString() } } : null);
+  patches.length = 0;
+  await check('someone signing up with that email does not get the role by itself', async () => {
+    await Sync.now('manual');
+    await Sync.now('manual');
+    const u = Store.byId('users', 'usr_pre');
+    return u.role === 'pending' && u.suggestedRole === 'storekeeper' && u.uid === 'uid-new'
+      && !patches.some((p) => p[0] === 'users/uid-new' && p[1].role);
+  });
+  await check('an administrator confirms it with one button', async () => {
+    App.render(); App.navigate('admin');
+    await sleep(20);
+    const btn = window.document.querySelector('[data-confirm-role="usr_pre"]');
+    if (!btn) throw new Error('no confirm button');
+    btn.click();
+    await sleep(50);
+    return Store.byId('users', 'usr_pre').role === 'storekeeper';
+  });
+
+  results.push('\nTWO DEVICES, ONE PAYMENT');
+  await check('a device that is behind takes the further-along payment', async () => {
+    Store.data.payments.push({ id: 'pay_x', status: 'PENDING_SUPERVISOR', updatedAt: '2026-11-29T12:00:00.000Z' });
+    Sync._mergeCollection('payments', { pay_x: { id: 'pay_x', status: 'PAID', createdAt: new Date().toISOString(), updatedAt: '2026-11-29T11:00:00.000Z' } });
+    return Store.byId('payments', 'pay_x').status === 'PAID';
+  });
+  await check('an administrator\'s later correction is not undone', async () => {
+    Object.assign(Store.byId('payments', 'pay_x'), { status: 'APPROVED', editedAt: '2026-11-29T13:00:00.000Z', updatedAt: '2026-11-29T13:00:00.000Z' });
+    Sync._mergeCollection('payments', { pay_x: { id: 'pay_x', status: 'PAID', createdAt: new Date().toISOString(), updatedAt: '2026-11-29T11:00:00.000Z' } });
+    return Store.byId('payments', 'pay_x').status === 'APPROVED';
+  });
+
   results.push('\nREFUSED UPLOADS (database rules not published yet)');
   signInAs('admin', 'kasun.perera@efpl.org');
   let rules = false;                 // false: the database refuses the activity log

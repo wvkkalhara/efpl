@@ -310,6 +310,11 @@ function run() {
   check('a deduction without a reason is refused', () => Store.byId('deliveries', pending.id).status === 'AWAITING_ACCEPTANCE');
   window.document.querySelector('[name=deductionReason]').value = 'Damp load';
   window.document.querySelector('[data-act=accept]').click();
+  window.document.querySelector('[data-act=accept]').click();          // a double tap
+  check('a double tap makes one payment, with a fixed id for the truck', () => {
+    const made = Store.all('payments').filter((x) => x.deliveryId === pending.id);
+    return made.length === 1 && made[0].id === `pay_${pending.id}`;
+  });
   check('delivery flips to ACCEPTED', () => Store.byId('deliveries', pending.id).status === 'ACCEPTED');
   check('a payment is generated automatically', () => Store.all('payments').length === paymentsBefore + 1);
   check('the payment carries the 5% deduction', () => {
@@ -1227,6 +1232,16 @@ function run() {
     const ok = shown && row().given === was.given + 3 && /Given: /.test(lastLog('correct.supplierBags').detail);
     Store.remove('bagIssues', edit.id);
     return ok && row().given === was.given;
+  });
+  check('the Activity log screen lists what everyone did, with a person filter', () => {
+    App.navigate('log');
+    const who = q('#view [name=logWho]');
+    const names = Array.from(who.options).map((o) => o.value).filter(Boolean);
+    who.value = 'kasun.perera@efpl.org'; who.dispatchEvent(new window.Event('change'));
+    const mine = Store.all('audit').filter((a) => a.by === who.value).length;
+    const ok = names.includes('w.v.k.kalhara@gmail.com') && names.length > 1 && q('#log-count').textContent.endsWith(`of ${mine.toLocaleString()}`);
+    who.value = ''; who.dispatchEvent(new window.Event('change'));
+    return ok;
   });
   App.correct('bagIssues', round.id);
   type('newQty', 5); press('save');

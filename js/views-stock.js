@@ -840,6 +840,7 @@
           if (cell) cell.innerHTML = VH.moistureBadge(w > 0 ? D.moistureFromWeight(w, s) : (b ? b.moisture : null));
         }));
         el.querySelector('[data-act=ok]').addEventListener('click', () => {
+          if (r.deleted || r.status !== 'PENDING') { UI.toast(`${r.requestNo} has already been dealt with`, 'warn'); close(); App.refresh(); return; }
           const picked = el.querySelector('[name=pick]:checked');
           if (!picked) return UI.toast('Choose a bay', 'warn');
           const bay = Store.byId('bays', picked.value);
@@ -946,6 +947,7 @@
         good.addEventListener('input', () => { torn.value = Math.max(0, take - (Number(good.value) || 0)); });
 
         el.querySelector('[data-act=ok]').addEventListener('click', () => {
+          if (r.deleted || r.status !== 'APPROVED') { UI.toast(`${r.requestNo} has already been dealt with`, 'warn'); close(); App.refresh(); return; }
           const rs = rows();
           const typeBags = rs.reduce((a, x) => a + x.bags, 0);
           const missingKg = rs.filter((x) => x.bags > 0 && !(x.totalKg > 0)).map((x) => x.label);

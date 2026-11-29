@@ -81,6 +81,9 @@
         'The app finds the supplier, so they can be told.',
         'The supervisor closes the problem when it is dealt with.',
       ),
+    log:
+      p('Everything everyone did, newest first, from every device.')
+      + list('Pick a person, an area or a period, or search.', '<b>Download CSV</b> saves what is shown.', 'Nothing here can be changed.'),
     returns:
       p('The store of empty bags.')
       + list(

@@ -36,6 +36,7 @@
     ] },
     { group: 'Insight', items: [
       { id: 'reports', label: 'Reports', short: 'Reports', icon: 'chart', see: ['report.read', 'audit.read'] },
+      { id: 'log', label: 'Activity log', short: 'Log', icon: 'list', see: ['audit.read'] },
       { id: 'admin', label: 'Administration', short: 'Admin', icon: 'settings', see: ['user.manage', 'settings.write', 'audit.read'] },
     ] },
     { group: 'Help', items: [
@@ -90,7 +91,7 @@
         const view = document.getElementById('view');
         const busy = view && view.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
         // Reports and Administration redraw themselves (see _live) and keep their filters and tabs.
-        if (busy || this.route === 'intake' || this.route === 'admin' || this.route === 'reports') return;
+        if (busy || this.route === 'intake' || this.route === 'admin' || this.route === 'reports' || this.route === 'log') return;
         const y = window.scrollY;
         this.mountView();
         window.scrollTo(0, y);

@@ -1382,6 +1382,12 @@
         paintDeduction();
 
         el.querySelector('[data-act=accept]').addEventListener('click', () => {
+          // someone else may have accepted it while this window was open
+          const latest = Store.byId('deliveries', d.id);
+          if (!latest || latest.deleted || !['AWAITING_ACCEPTANCE', 'REJECTED'].includes(latest.status) || VH.paymentFor(d.id)) {
+            UI.toast(`${d.receiptNo} has already been accepted or removed`, 'warn', 6000);
+            close(); App.refresh(); return;
+          }
           const allocs = UI.$$('[data-bay]', el)
             .map((i) => {
               const bay = Store.byId('bays', i.dataset.bay);
@@ -1441,8 +1447,9 @@
           // Payment
           const paymentNo = 'PAY-' + new Date().getFullYear() + '-' + String(Store.nextSeq('payment', 1)).padStart(4, '0');
           const sup = Store.byId('suppliers', d.supplierId) || {};
+          // one fixed id per truck: two devices accepting it make one payment, not two
           const payment = Store.add('payments', {
-            paymentNo, deliveryId: d.id, supplierId: d.supplierId,
+            id: `pay_${d.id}`, paymentNo, deliveryId: d.id, supplierId: d.supplierId,
             supplierCode: sup.code, supplierName: sup.name,
             bags: d.bagCount, unitPrice,
             grossAmount: m.grossAmount, deductionPct: m.deductionPct, deductionReason: m.deductionPct ? deductionReason : '',

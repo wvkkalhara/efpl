@@ -228,7 +228,14 @@
         : !!(profile && profile.ownerVerified === true);
       const ownerVerified = isSuperEmail(tok.email) && verified;
       const fallback = (cloudProfile && cloudProfile.role) || (profile && profile.role !== 'super_admin' && profile.role) || 'pending';
-      const role = ownerVerified ? 'super_admin' : fallback;
+      let role = ownerVerified ? 'super_admin' : fallback;
+      // A role typed in by email, before this sign-in existed, waits for an
+      // administrator: anyone can make an account with another person's address.
+      if (!ownerVerified && tok.uid && profile && !profile.uid && !(cloudProfile && cloudProfile.role) && role !== 'pending') {
+        profile.suggestedRole = role;
+        profile.pendingSince = new Date().toISOString();
+        role = 'pending';
+      }
 
       if (!profile) {
         profile = Store.add('users', {

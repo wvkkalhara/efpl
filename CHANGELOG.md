@@ -3,6 +3,41 @@
 All notable changes to the EnerFab Biomass Storage system.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.11.0] — 2026-11-29
+
+**Publish the new `firebase.rules.json` together with this version.**
+
+### Security
+
+* **The database now enforces job roles.** Each role can write only what its
+  job needs, payments only move forward, and only administrators can delete,
+  type over bag figures or change a payment after approval. Roles edited in
+  the app are followed. The rules are written by `tests/make-rules.js` and
+  checked by `tests/rules-test.js`.
+* **An account added by email no longer gets its role by itself.** It shows as
+  waiting, and an administrator confirms it is really that person.
+
+### Fixed
+
+* **A truck can no longer be paid twice**: a double tap, an old open window or
+  a second device cannot make a second payment. Gasifier and payment windows
+  check that nothing changed before saving.
+* One refused record no longer holds back the others sent with it.
+
+### Changed
+
+* **Records are kept in the browser's database (IndexedDB)**, which holds far
+  more than the old 5 MB storage. They move across by themselves the first
+  time this version opens.
+
+## [1.10.4] — 2026-11-29
+
+### Added
+
+* **Activity log screen** in the menu (administrators and auditors): everything
+  everyone did, newest first, with person, area, period and search, and CSV.
+  The Bag store has a button to it.
+
 ## [1.10.3] — 2026-11-29
 
 ### Changed

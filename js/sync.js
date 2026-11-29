@@ -86,6 +86,18 @@
     Object.assign(mine, r);
   }
 
+  /* How far along a record is. Work only moves forward, so a device that is
+     behind takes the cloud's copy even if its own was saved later — otherwise
+     it would keep trying to upload something the database must refuse. An
+     administrator's correction made after the cloud copy is still kept. */
+  const STEPS = {
+    payments: { PENDING_SUPERVISOR: 1, APPROVED: 2, SENT_TO_HEAD_OFFICE: 3, PAID: 4 },
+    deliveries: { AWAITING_ACCEPTANCE: 1, ACCEPTED: 2 },
+    usageRequests: { PENDING: 1, APPROVED: 2, CONSUMED: 3 },
+  };
+  const behind = (coll, mine, r) => !!STEPS[coll] && STEPS[coll][r.status] > STEPS[coll][mine.status]
+    && !(ms(mine.editedAt) > stamp(r));
+
   function mergeCollection(coll, remote) {
     if (!remote || typeof remote !== 'object') return 0;
     let changed = 0;
@@ -105,7 +117,7 @@
         local.push(r);
         byId.set(id, r);
         changed++;
-      } else if (stamp(r) > stamp(mine)) {
+      } else if (stamp(r) > stamp(mine) || behind(coll, mine, r)) {
         replaceRecord(mine, r);            // cloud is newer -> it wins, whole record
         Store.clearDirty(coll, id);        // and our older edit must not be uploaded over it
         changed++;
@@ -211,13 +223,17 @@
       }
 
       if (!mine.uid) {
-        // Added here by email before the person ever signed in: now we know
-        // their sign-in id, so the role chosen for them can be uploaded.
+        // Added here by email before the person ever signed in. Anyone can make
+        // an account with someone else's email address, so the role is NOT
+        // given by itself: an administrator confirms it once they appear.
         mine.uid = uid;
         changed++;
-        if (canManage && mine.role && mine.role !== 'pending' && mine.role !== cloudRole) {
-          mine.updatedAt = new Date().toISOString();
-          Store.markDirty('users', mine.id);
+        if (canManage && mine.role && mine.role !== 'pending' && mine.role !== cloudRole && cloudRole === 'pending') {
+          mine.suggestedRole = mine.role;
+          mine.role = 'pending';
+          mine.pendingSince = new Date().toISOString();
+          Store.clearDirty('users', mine.id);
+          arrivals.push(mine.name || email);
           continue;
         }
       }
@@ -385,6 +401,12 @@
       } catch (err) {
         if (err.code === 'NETWORK') { offline = true; return; }
         if (isExpiredToken(err)) throw err;
+        if (isRefusal(err) && live.length > 1) {
+          const half = Math.ceil(live.length / 2);
+          await send(coll, live.slice(0, half), upload);
+          if (!offline) await send(coll, live.slice(half), upload);
+          return;
+        }
         for (const it of live) it.tries = (it.tries || 0) + 1;
         if (isRefusal(err)) refused.push(coll);
         else lastError = err.message;
@@ -407,7 +429,7 @@
 
       if (coll === 'settings') {
         if (!Auth().can('settings.write')) { for (const it of items) done.add(it); continue; }
-        await send('settings', items, () => FB.patch(CFG.syncPath, { settings: Store.settings() }, token));
+        await send('settings', items.slice(0, 1), () => FB.patch(CFG.syncPath, { settings: Store.settings() }, token));
         continue;
       }
 
@@ -455,6 +477,18 @@
     return pushed;
   }
 
+  /** Roles edited before 1.11 are saved once more in the form the database rules read. */
+  function upgradeRoles() {
+    if (!Auth().can('settings.write')) return;
+    const roles = Store.settings().roles;
+    if (!roles) return;
+    const old = Object.keys(roles).filter((r) => roles[r] && roles[r].perms && !roles[r].may);
+    if (!old.length) return;
+    const next = Object.assign({}, roles);
+    for (const r of old) next[r] = Object.assign({}, roles[r], { may: window.Domain.mayMap(Object.values(roles[r].perms)) });
+    Store.patchSettings({ roles: next });
+  }
+
   /* ---------------------------- orchestration ------------------------ */
   async function round(reason) {
     const token = await Auth().idToken();
@@ -484,6 +518,7 @@
       if (!ok) return;
     }
     await pullConfig(token);
+    upgradeRoles();
 
     // 3. Now upload what this device has that is newer.
     await push(manual);

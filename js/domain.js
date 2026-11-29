@@ -109,6 +109,9 @@
     return list.filter((p) => GRANTABLE.includes(p));
   }
 
+  /** { 'payment_approve': true, … } — database keys cannot contain dots. */
+  const mayMap = (perms) => Object.fromEntries(perms.map((x) => [x.replace(/\./g, '_'), true]));
+
   const isRoleCustomised = (role) => EDITABLE_ROLES.includes(role) && !!(roleSettings()[role] && (roleSettings()[role].perms || roleSettings()[role].none));
 
   function roleLabel(role) {
@@ -454,7 +457,7 @@
 
   window.Domain = {
     ROLES, ASSIGNABLE_ROLES, ROLE_LABEL, DEFAULT_ROLE_LABEL, ROLE_INFO, PERMISSIONS, can,
-    TASKS, EDITABLE_ROLES, permissionsFor, isRoleCustomised, roleSummary,
+    TASKS, EDITABLE_ROLES, mayMap, permissionsFor, isRoleCustomised, roleSummary,
     BAG_STATUS, BAG_STATUS_LABEL, BAG_TRANSITIONS, canTransition,
     round2, sampleSizeFor, evaluateFillCheck, moistureFromWeight, moistureBand,
     moistureCalibration, weightForMoisture, moistureHighPct, MOISTURE_LABEL, moistureTone, applyDeduction, fillPayPerBag, FULL_FROM_PCT,

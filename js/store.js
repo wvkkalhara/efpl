@@ -26,20 +26,70 @@
     persistence = 'memory';
   }
 
+  /* The records live in the browser's database (IndexedDB), which holds far
+     more than localStorage's few megabytes. Store.open() reads them into
+     memory once at start-up, so everything else can stay synchronous.
+     localStorage is used where there is no IndexedDB. */
+  const DB_NAME = 'efpl-biomass';
+  const DB_STORE = 'docs';
+  const MOVED = 'efpl.movedToDb';
+  let db = null;
+  const cache = Object.create(null);
+
+  const full = () => window.dispatchEvent(new CustomEvent('efpl:storage-full'));
+  function dbPut(k, v) {
+    try {
+      const tx = db.transaction(DB_STORE, 'readwrite');
+      tx.objectStore(DB_STORE).put(v, k);
+      tx.onabort = () => { console.error('Save failed', tx.error); full(); };
+      if (tx.commit) tx.commit();            // finish now, even if the tab is closing
+    } catch (e) { console.error('Save failed', e); full(); }
+  }
+
   const raw = {
     get(k) {
+      if (db) return cache[k] ?? null;
       if (persistence === 'localStorage') return window.localStorage.getItem(k);
       return memBacking[k] ?? null;
     },
     set(k, v) {
+      if (db) { cache[k] = v; dbPut(k, v); return; }
       if (persistence === 'localStorage') { window.localStorage.setItem(k, v); return; }
       memBacking[k] = v;
     },
-    del(k) {
-      if (persistence === 'localStorage') { window.localStorage.removeItem(k); return; }
-      delete memBacking[k];
-    },
   };
+
+  const request = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+
+  async function openDatabase() {
+    const opening = window.indexedDB.open(DB_NAME, 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore(DB_STORE);
+    const handle = await Promise.race([
+      request(opening),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('The browser database did not answer')), 8000)),
+    ]);
+    const store = () => handle.transaction(DB_STORE, 'readonly').objectStore(DB_STORE);
+    for (const key of [CFG.storageKey, `${CFG.storageKey}.demo`]) {
+      const saved = await request(store().get(key));
+      if (typeof saved === 'string') cache[key] = saved;
+      // first start after the update: bring the old records across, and only
+      // remove them from the old place once the new copy is safely written
+      const old = persistence === 'localStorage' ? window.localStorage.getItem(key) : null;
+      if (old === null) continue;
+      if (typeof saved !== 'string') {
+        await new Promise((resolve, reject) => {
+          const tx = handle.transaction(DB_STORE, 'readwrite');
+          tx.objectStore(DB_STORE).put(old, key);
+          tx.oncomplete = resolve;
+          tx.onabort = () => reject(tx.error);
+        });
+        cache[key] = old;
+      }
+      window.localStorage.removeItem(key);
+    }
+    handle.onversionchange = () => handle.close();
+    return handle;
+  }
 
   const COLLECTIONS = [
     'users', 'suppliers', 'farmers', 'bags', 'bagIssues', 'deliveries', 'bays',
@@ -181,6 +231,24 @@
     _suspended: false,
 
     /* ------------------------------------------------------------------ */
+    /** Call once before init(). Resolves even when the database cannot be used. */
+    async open() {
+      if (db || !window.indexedDB) return;
+      try {
+        db = await openDatabase();
+        persistence = this.persistence = 'database';
+        try { window.localStorage.setItem(MOVED, '1'); } catch { /* ignore */ }
+        // ask the browser not to clear the records when the device runs short
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      } catch (e) {
+        console.error('The browser database cannot be used', e);
+        let moved = false;
+        try { moved = window.localStorage.getItem(MOVED) === '1'; } catch { /* ignore */ }
+        // records already moved: do not quietly start an empty, second copy
+        if (moved) { persistence = this.persistence = 'memory'; }
+      }
+    },
+
     init() {
       const rawDoc = raw.get(storeKey());
       if (rawDoc) {
@@ -242,7 +310,7 @@
       this.data.meta.updatedAt = nowISO();
       clearTimeout(this._saveTimer);
       this._saveTimer = setTimeout(() => {
-        if (persistence === 'localStorage') {
+        if (persistence !== 'memory') {
           try {
             raw.set(storeKey(), JSON.stringify(this.data));
           } catch (e) {
@@ -262,7 +330,7 @@
     /** Synchronous flush — used before printing or on page hide. */
     flush() {
       clearTimeout(this._saveTimer);
-      if (persistence === 'localStorage') {
+      if (persistence !== 'memory') {
         try { raw.set(storeKey(), JSON.stringify(this.data)); } catch (e) {
           if (String(e && e.name) === 'QuotaExceededError') window.dispatchEvent(new CustomEvent('efpl:storage-full'));
           else console.error('Save failed', e);
@@ -513,7 +581,7 @@
     stats() {
       return {
         persistence: this.persistence,
-        bytes: persistence === 'localStorage' ? (raw.get(storeKey()) || '').length : 0,
+        bytes: (raw.get(storeKey()) || '').length,
         bags: this.all('bags').length,
         pending: (this.data.outbox || []).length,
         deviceId: this.data.meta.deviceId,

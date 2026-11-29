@@ -36,10 +36,11 @@ and never put a service-account key anywhere near the browser.
 
 * **Identity** — Firebase Auth (Google or email/password). Passwords never pass
   through this application.
-* **Authorisation** — seven roles, checked before every screen renders and every
-  action runs. A new account starts as *pending* with zero permissions; only the
-  owner or an admin can write a role, and the rules reject any role outside the
-  allow-list.
+* **Authorisation** — seven roles, checked by the app and again by the database
+  rules (written by `tests/make-rules.js`). A new account starts as *pending*
+  with zero permissions; only the owner or an admin can write a role, and an
+  account added by email is confirmed by an administrator after it appears.
+  Administrators can correct or delete records; every such change is logged.
 * **Owner switch** — only `w.v.k.kalhara@gmail.com` can pause or restore the
   service; the rules enforce it, not just the UI.
 * **Sessions** — 90-day sliding device session; the offline password check uses

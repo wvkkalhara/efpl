@@ -75,6 +75,7 @@
     const canApprove = Auth.can('payment.approve') && ['PENDING_SUPERVISOR', 'DRAFT'].includes(p.status);
     const canRelease = Auth.can('payment.release') && p.status === 'APPROVED';
     const canPay = Auth.can('payment.pay') && p.status === 'SENT_TO_HEAD_OFFICE';
+    const seen = `${p.status}|${p.netAmount}`;      // what this window is showing
 
     // The deduction can be corrected by the supervisor until the payment is authorised.
     const canDeduct = Auth.can('payment.approve') && ['DRAFT', 'PENDING_SUPERVISOR'].includes(p.status);
@@ -145,6 +146,12 @@
           if (!btn) return;
           const act = btn.dataset.act;
           if (act === 'slip') return App.printPaymentSlip(p.id);
+          if (['approve', 'release', 'paid', 'deduct'].includes(act) && (p.deleted || `${p.status}|${p.netAmount}` !== seen)) {
+            UI.toast('This payment was changed on another screen. Check it again.', 'warn', 6000);
+            close(); App.refresh();
+            if (!p.deleted) UI.whenSettled(() => App.openPayment(p.id));
+            return undefined;
+          }
           if (['approve', 'release', 'paid'].includes(act)) {
             if (!saveBank()) return;
             if (!VH.bankReady(Store.byId('suppliers', p.supplierId))) return UI.toast('Add the supplier\'s bank details first (bank and account number)', 'warn');
@@ -209,6 +216,10 @@
         pctEl.addEventListener('input', paint);
         paint();
         el.querySelector('[data-act=save]').addEventListener('click', () => {
+          if (p.deleted || !['DRAFT', 'PENDING_SUPERVISOR'].includes(p.status)) {
+            UI.toast('This payment has moved on since the window was opened', 'warn', 6000);
+            close(); App.refresh(); return;
+          }
           const m = calc();
           const raw = Number(pctEl.value);
           const reason = el.querySelector('[name=deductionReason]').value.trim();
@@ -657,7 +668,7 @@
         </section>
 
         <section class="nm-card pad">
-          <div class="card-head"><h3>Movements</h3></div>
+          <div class="card-head"><h3>Movements</h3>${App.canSee('log') ? '<button class="nm-btn" id="bs-log">Full activity log</button>' : ''}</div>
           ${UI.table({
             rows: st.moves.slice(0, 150), empty: 'Nothing has moved yet.',
             columns: [
@@ -674,6 +685,7 @@
         </section>`;
 
       const on = (id, fn) => { const b = view.querySelector(id); if (b) b.addEventListener('click', fn); };
+      on('#bs-log', () => App.navigate('log'));
       on('#bs-new', () => App.receiveNewBags());
       on('#bs-torn', () => App.discardBags());
       on('#bs-count', () => App.countBagStore());
@@ -879,6 +891,86 @@
     });
   };
   const signedText = (v) => (v > 0 ? `+${v}` : `${v}`);
+
+  /* ============================ ACTIVITY LOG =========================
+     Everything everyone did, on every device, newest first.
+     ==================================================================== */
+  const LOG_AREA = { auth: 'Sign-in', delivery: 'Loads', payment: 'Payments', invoice: 'Invoices', bay: 'Bays', bag: 'Bag rounds and serials', bags: 'Bag store',
+    usage: 'Gasifier', correct: 'Edits', delete: 'Deleted', supplier: 'Suppliers', quality: 'Quality', user: 'Staff', settings: 'Settings', subscription: 'Subscription', data: 'Data', report: 'Reports' };
+  const logArea = (a) => String(a.action || '').split('.')[0];
+  const logAreaLabel = (k) => LOG_AREA[k] || (k ? k[0].toUpperCase() + k.slice(1) : 'Other');
+  const logF = { who: '', area: '', days: 'all', q: '' };
+
+  App.register('log', {
+    title: 'Activity log',
+    perm: 'audit.read',
+    render(view) {
+      let limit = 100;
+      const all = () => Store.all('audit').filter((a) => a && a.by);
+      const rows = () => {
+        const since = logF.days === 'all' ? 0 : logF.days === '1' ? new Date().setHours(0, 0, 0, 0) : Date.now() - Number(logF.days) * 864e5;
+        const q = logF.q.trim().toLowerCase();
+        return all().filter((a) => (!logF.who || a.by === logF.who) && (!logF.area || logArea(a) === logF.area)
+          && (Date.parse(a.at) || 0) >= since
+          && (!q || `${a.name} ${a.by} ${a.action} ${a.detail} ${a.entityId}`.toLowerCase().includes(q)))
+          .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+      };
+      const people = () => [...new Map(all().map((a) => [a.by, a.name || a.by])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+      const areas = () => [...new Set(all().map(logArea))].filter(Boolean).sort((a, b) => logAreaLabel(a).localeCompare(logAreaLabel(b)));
+
+      const draw = () => {
+        const list = rows();
+        view.querySelector('#log-count').textContent = `${Math.min(list.length, limit).toLocaleString()} of ${list.length.toLocaleString()}`;
+        view.querySelector('#log-rows').innerHTML = `${UI.table({
+          rows: list.slice(0, limit), empty: 'Nothing matches.',
+          columns: [
+            { label: 'When', render: (a) => `<span class="small">${esc(dt(a.at))}</span>` },
+            { label: 'Who', render: (a) => `${esc(a.name || a.by)}<div class="muted small">${esc(a.name ? a.by : '')}${a.role ? ` · ${esc(D.ROLE_LABEL[a.role] || a.role)}` : ''}</div>` },
+            { label: 'Area', render: (a) => badge(logAreaLabel(logArea(a)), logArea(a) === 'delete' ? 'danger' : logArea(a) === 'correct' ? 'warn' : 'muted') },
+            { label: 'What was done', render: (a) => `<span class="small">${esc(a.detail || a.action)}</span>` },
+          ],
+        })}${list.length > limit ? '<div class="row-actions"><button class="nm-btn" id="log-more">Show more</button></div>' : ''}`;
+        const more = view.querySelector('#log-more');
+        if (more) more.addEventListener('click', () => { limit += 200; draw(); });
+      };
+
+      const paint = () => {
+        view.innerHTML = `
+          <section class="nm-card pad">
+            <div class="card-head"><h3>Everything everyone did</h3><span class="muted small" id="log-count"></span></div>
+            <div class="grid-4">
+              ${UI.field('Person', UI.select('logWho', [{ value: '', label: 'Everyone' }].concat(people().map(([value, label]) => ({ value, label }))), { value: logF.who }))}
+              ${UI.field('Area', UI.select('logArea', [{ value: '', label: 'Everything' }].concat(areas().map((k) => ({ value: k, label: logAreaLabel(k) }))), { value: logF.area }))}
+              ${UI.field('Period', UI.select('logDays', [{ value: 'all', label: 'All time' }, { value: '1', label: 'Today' }, { value: '7', label: 'Last 7 days' }, { value: '30', label: 'Last 30 days' }], { value: logF.days }))}
+              ${UI.field('Search', UI.input('logQ', { value: logF.q, placeholder: 'Name, receipt no., round…' }))}
+            </div>
+            <div class="row-actions"><button class="nm-btn" id="log-csv"><i class="i i-download"></i>Download CSV</button></div>
+          </section>
+          <section class="nm-card pad"><div id="log-rows"></div></section>`;
+        const bind = (name, key, ev) => view.querySelector(`[name=${name}]`).addEventListener(ev, (e) => { logF[key] = e.target.value; limit = 100; draw(); });
+        bind('logWho', 'who', 'change'); bind('logArea', 'area', 'change'); bind('logDays', 'days', 'change'); bind('logQ', 'q', 'input');
+        view.querySelector('#log-csv').addEventListener('click', () => {
+          const out = rows().map((a) => ({ when: a.at, email: a.by, name: a.name || '', role: a.role || '', area: logAreaLabel(logArea(a)), action: a.action, record: a.entityId || '', detail: a.detail || '', device: a.device || '' }));
+          if (!out.length) return UI.toast('Nothing to download', 'warn');
+          VH.audit('data.export', 'data', 'log', `Activity log downloaded (${out.length} rows)`);
+          UI.download(`activity-log-${new Date().toISOString().slice(0, 10)}.csv`, UI.toCSV(out), 'text/csv');
+        });
+        draw();
+      };
+      paint();
+
+      // fetch what other devices recorded, now and after every sync round
+      let count = all().length;
+      const fetchNew = () => Sync.pullAudit(3000).then(() => {
+        const busy = view.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName);
+        if (App.route !== 'log' || !view.isConnected || busy || all().length === count) return;
+        count = all().length;
+        paint();
+      });
+      fetchNew();
+      App._live = fetchNew;
+    },
+  });
 
   /* =============================== REPORTS ===========================
      A live view: pick any period, supplier or biomass type and every
@@ -1467,7 +1559,8 @@
                 { label: 'Role', render: (u) => {
                   if (Auth.isSuper(u) || u.role === 'super_admin') return badge('Super Admin · owner', 'ok');
                   const isPending = Auth.roleOf(u) === 'pending';
-                  return `<select class="nm-input tiny-input ${isPending ? 'attention' : ''}" data-role="${u.id}">
+                  const asked = isPending && D.ASSIGNABLE_ROLES.includes(u.suggestedRole) ? u.suggestedRole : '';
+                  return `${asked ? `<div class="small t-warn">You added them as ${esc(D.ROLE_LABEL[asked])}. Check it is really them.</div><button class="nm-btn tiny primary" data-confirm-role="${u.id}">Yes, give that role</button> ` : ''}<select class="nm-input tiny-input ${isPending ? 'attention' : ''}" data-role="${u.id}">
                     ${isPending ? '<option value="" selected>Choose a role…</option>' : ''}
                     ${D.ASSIGNABLE_ROLES.map((r) => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${esc(D.ROLE_LABEL[r])}</option>`).join('')}
                   </select>`;
@@ -1707,6 +1800,13 @@
               Sync.now('role-change');
               show('users');
             } catch (e) { UI.toast(e.message, 'danger'); }
+          }));
+          UI.$$('[data-confirm-role]', body).forEach((btn) => btn.addEventListener('click', () => {
+            const sel = body.querySelector(`[data-role="${btn.dataset.confirmRole}"]`);
+            const who = Store.byId('users', btn.dataset.confirmRole);
+            if (!sel || !who) return;
+            sel.value = who.suggestedRole;
+            sel.dispatchEvent(new window.Event('change'));
           }));
           UI.$$('[data-toggle]', body).forEach((btn) => btn.addEventListener('click', () => {
             const u = Store.byId('users', btn.dataset.toggle);
@@ -2033,6 +2133,7 @@
           if (editable) {
             def.perms = UI.$$('[data-perm]', el).filter((c) => c.checked).map((c) => c.dataset.perm);
             def.none = def.perms.length === 0;      // the cloud drops an empty list, so say it in words too
+            def.may = D.mayMap(def.perms);          // the same list in the form the database rules can read
           }
           write(def, `${D.DEFAULT_ROLE_LABEL[role]} saved as "${label}"${editable ? ` with ${def.perms.length} job(s)` : ''}`);
           UI.toast('Role saved', 'ok');
@@ -2046,7 +2147,7 @@
   App.addUser = function () {
     UI.modal({
       title: 'Add a staff account',
-      body: `<p class="muted">Enter the email the person will sign in with and pick their role. When they first sign in with that email, this device passes the role on the next time it syncs, so keep it online.</p>
+      body: `<p class="muted">Enter the email the person will sign in with and pick their role. When they first sign in with that email they appear here as waiting: check it is really them and confirm the role.</p>
         <div class="form-errors" role="alert"></div>
         ${UI.field('Email they will sign in with', UI.input('email', { type: 'email', placeholder: 'name@gmail.com', required: true }))}
         ${UI.field('Full name', UI.input('name', { placeholder: 'Nimal Silva' }))}

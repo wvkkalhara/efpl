@@ -154,9 +154,13 @@
     requestAnimationFrame(() => backdrop.classList.add('open'));
 
     let closed = false;
+    // A dialog stays on screen while it fades out: a second tap in that moment
+    // must not save (or pay) the same thing again.
+    backdrop.addEventListener('click', (e) => { if (closed) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
     const close = (fromPop) => {
       if (closed) return;
       closed = true;
+      backdrop.style.pointerEvents = 'none';
       dropLayer(layer, fromPop === true);
       backdrop.classList.remove('open');
       setTimeout(() => {
