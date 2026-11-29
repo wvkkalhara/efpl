@@ -121,7 +121,8 @@
         ${canDeduct ? '<button class="nm-btn" data-act="deduct">Change amount taken off</button>' : ''}
         ${canApprove ? '<button class="nm-btn primary" data-act="approve">Approve</button>' : ''}
         ${canRelease ? '<button class="nm-btn primary" data-act="release">Send to Head Office</button>' : ''}
-        ${canPay ? '<button class="nm-btn primary" data-act="paid">Mark as paid</button>' : ''}`,
+        ${canPay ? '<button class="nm-btn primary" data-act="paid">Mark as paid</button>' : ''}
+        ${VH.fixButton('payments', p.id, 'Correct', 'nm-btn')}`,
       onMount(el, close) {
         const readBank = VH.wireBankEditor(el);
         // Save typed bank details; false if they are not right yet.
@@ -238,6 +239,8 @@
   };
 
   App.printPaymentSlip = function (id) {
+    const slip = Store.byId('payments', id);
+    if (slip) VH.audit('payment.print', 'payment', id, `${slip.paymentNo} payment slip printed`);
     const p = Store.byId('payments', id);
     if (!p) return;
     const d = Store.byId('deliveries', p.deliveryId);
@@ -341,9 +344,12 @@
             bank: [f.bankName, f.bankAccount].filter(Boolean).join(' · '),
           };
           let rec = s;
+          const before = Object.assign({}, s || {});
           if (s) {
             Store.update('suppliers', s.id, payload, 'supplier-update');
-            VH.audit('supplier.update', 'supplier', s.id, s.name);
+            const changed = Object.keys(payload).filter((k) => k !== 'bank' && String(before[k] || '') !== String(payload[k] || ''))
+              .map((k) => `${k}: "${before[k] || ''}" → "${payload[k] || ''}"`);
+            VH.audit('supplier.update', 'supplier', s.id, `${before.code || ''} ${payload.name}${changed.length ? `: ${changed.join('; ')}` : ''}`);
           } else {
             rec = Store.add('suppliers', Object.assign({
               code: 'SUP-' + String(Store.nextSeq('supplier', 1)).padStart(4, '0'),
@@ -393,7 +399,8 @@
           </div>
         </div>`,
       footer: `${Auth.can('supplier.write') ? '<button class="nm-btn" data-act="edit">Edit supplier</button>' : ''}
-               <button class="nm-btn" data-act="stmt"><i class="i i-printer"></i>Statement</button>`,
+               <button class="nm-btn" data-act="stmt"><i class="i i-printer"></i>Statement</button>
+               ${VH.fixButton('suppliers', s.id, 'Delete or rename', 'nm-btn')}`,
       onMount(el, close) {
         el.addEventListener('click', (e) => {
           const b = e.target.closest('[data-act]');
@@ -408,6 +415,7 @@
 
   App.printSupplierStatement = function (id) {
     const s = Store.byId('suppliers', id);
+    VH.audit('supplier.print', 'supplier', id, `Statement printed for ${s.code} ${s.name}`);
     const deliveries = Store.where('deliveries', (d) => d.supplierId === id && d.status === 'ACCEPTED');
     const payments = Store.where('payments', (p) => p.supplierId === id);
     const html = `${VH.printHeader('Supplier statement', `${s.code} · ${s.name}`)}
@@ -570,8 +578,8 @@
         <h4>Description</h4><p>${esc(q.description)}</p>
         <h4>What will be done about it</h4><p>${esc(q.correctiveAction || '—')}</p>
         ${q.status === 'RESOLVED' ? `<p class="small t-ok">Resolved ${esc(dt(q.resolvedAt))} by ${esc(q.resolvedBy || '')}</p>` : ''}`,
-      footer: q.status === 'OPEN' && Auth.can('quality.resolve')
-        ? '<button class="nm-btn" data-act="notify">Supplier has been told</button><button class="nm-btn primary" data-act="resolve">Close the problem</button>' : '',
+      footer: `${VH.fixButton('qualityIssues', q.id, 'Correct or delete', 'nm-btn')}${q.status === 'OPEN' && Auth.can('quality.resolve')
+        ? '<button class="nm-btn" data-act="notify">Supplier has been told</button><button class="nm-btn primary" data-act="resolve">Close the problem</button>' : ''}`,
       onMount(el, close) {
         el.addEventListener('click', (e) => {
           const b = e.target.closest('[data-act]');
@@ -655,6 +663,7 @@
               { label: 'New', cls: 'num', render: (m) => `<span class="${m.newD < 0 ? 't-danger' : m.newD > 0 ? 't-ok' : ''}">${signed(m.newD)}</span>` },
               { label: 'Reference', render: (m) => `<b>${esc(m.ref || '')}</b><div class="muted small">${esc(m.note || '')}</div>` },
               { label: 'Who', render: (m) => `<span class="small">${esc(m.by || '')}</span>` },
+              ...(Auth.can('record.correct') ? [{ label: '', cls: 'actions', render: (m) => VH.fixButton(m.coll, m.id) }] : []),
             ],
           })}
           <p class="small muted">Empty bags come back from the gasifier: the good ones go on the used shelf and the torn ones are thrown away. Rounds go out from the used shelf first, then new bags.</p>
@@ -1241,18 +1250,17 @@
       const sub = Store.subscription();
       const users = Auth.listUsers();
       const s = Store.settings();
-      // Entries the owner made before this rule existed are never shown.
-      const auditRows = () => Store.all('audit').filter((a) => a && !Auth.isOwnerEmail(a.by))
+      const auditRows = () => Store.all('audit').filter((a) => a)
         .slice().sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 300);
 
       /* Staff log (administrators): everything every person did, with
          filters by person, area and time, and a summary per person. */
       const AREA = { auth: 'Sign-in', delivery: 'Loads', payment: 'Payments', invoice: 'Invoices', bay: 'Bays', bag: 'Bag serials', bags: 'Bag store',
-        usage: 'Gasifier', supplier: 'Suppliers', quality: 'Quality', user: 'Staff', settings: 'Settings', subscription: 'Subscription', data: 'Data', report: 'Reports' };
+        usage: 'Gasifier', correct: 'Corrections', delete: 'Deleted', supplier: 'Suppliers', quality: 'Quality', user: 'Staff', settings: 'Settings', subscription: 'Subscription', data: 'Data', report: 'Reports' };
       const areaOf = (a) => String(a.action || '').split('.')[0];
       const areaLabel = (k) => AREA[k] || (k ? k[0].toUpperCase() + k.slice(1) : 'Other');
       const staffF = { who: '', area: '', days: '30', q: '', limit: 100 };
-      const staffAll = () => Store.all('audit').filter((a) => a && a.by && !Auth.isOwnerEmail(a.by));
+      const staffAll = () => Store.all('audit').filter((a) => a && a.by);
       const staffFiltered = () => {
         const since = staffF.days === 'all' ? 0 : Date.now() - Number(staffF.days) * 864e5;
         const q = staffF.q.trim().toLowerCase();
@@ -1467,7 +1475,7 @@
         audit: () => { const audit = auditRows(); return `
           <section class="nm-card pad">
             <div class="card-head"><h3>Activity log</h3><span class="muted small" id="audit-count">${audit.length} most recent actions, from every device${Sync.state.live ? ', updating live' : ''}</span></div>
-            <p class="muted">Every acceptance, deduction, payment step, bag movement and settings change by staff is recorded here with the person, the device and the time. Nothing in this list can be edited from the app.</p>
+            <p class="muted">Every acceptance, deduction, payment step, bag movement, correction, deletion and settings change is recorded here with the person (administrators and the owner too), the device and the time. Nothing in this list can be edited from the app.</p>
             ${UI.table({
               rows: audit,
               empty: 'Nothing has been recorded yet.',
@@ -1486,7 +1494,7 @@
           const areas = Array.from(new Set(staffAll().map(areaOf))).filter(Boolean).sort((a, b) => areaLabel(a).localeCompare(areaLabel(b)));
           return `
           <section class="nm-card pad">
-            <div class="card-head"><h3>Staff log</h3><span class="muted small" id="staff-count">Everything every staff member did, from every device${Sync.state.live ? ', updating live' : ''}</span></div>
+            <div class="card-head"><h3>Staff log</h3><span class="muted small" id="staff-count">Everything everyone did, from every device${Sync.state.live ? ', updating live' : ''}</span></div>
             <p class="muted small">For administrators. Pick a person, an area or a period. Nothing here can be edited.</p>
             <div class="grid-4 staff-filters">
               ${UI.field('Person', UI.select('staffWho', [{ value: '', label: 'Everyone' }].concat(Array.from(people.entries()).sort((a, b) => a[1].localeCompare(b[1])).map(([v, l]) => ({ value: v, label: l }))), { value: staffF.who }))}
@@ -1580,6 +1588,7 @@
           body.querySelector('#staff-csv').addEventListener('click', () => {
             const rows = staffFiltered().map((a) => ({ when: a.at, email: a.by, name: a.name || '', role: a.role || '', area: areaLabel(areaOf(a)), action: a.action, record: a.entityId || '', detail: a.detail || '', device: a.device || '' }));
             if (!rows.length) return UI.toast('Nothing to download', 'warn');
+            VH.audit('data.export', 'data', 'staff-log', `Staff log downloaded (${rows.length} rows)`);
             UI.download(`staff-log-${new Date().toISOString().slice(0, 10)}.csv`, UI.toCSV(rows), 'text/csv');
           });
           wireStaffResults();
@@ -1628,6 +1637,7 @@
           UI.$$('[data-reset]', body).forEach((btn) => btn.addEventListener('click', async () => {
             try {
               await Auth.resetPassword(btn.dataset.reset);
+              VH.audit('user.password-reset', 'user', btn.dataset.reset, `Password reset email sent to ${btn.dataset.reset}`);
               UI.toast('Password reset email sent', 'ok');
             } catch (e) { UI.toast(e.message || 'Could not send reset email', 'danger'); }
           }));
@@ -1645,6 +1655,7 @@
             const ann = body.querySelector('[name=announce]').value.trim();
 
             if (btn.dataset.act === 'announce') {
+              VH.audit('settings.announcement', 'config', 'remote', ann ? `Announcement: ${ann}` : 'Announcement removed');
               try { await Sync.pushRemote({ announcement: ann }); UI.toast('Announcement saved', 'ok'); }
               catch (err) { UI.toast(err.message, 'warn', 6000); }
               App.render();
@@ -1652,6 +1663,7 @@
             }
             if (btn.dataset.act === 'demo-on' || btn.dataset.act === 'demo-off') {
               const on = btn.dataset.act === 'demo-on';
+              VH.audit('settings.demo', 'config', 'remote', on ? 'Demo button shown' : 'Demo button hidden');
               try { await Sync.pushRemote({ demoMode: on }); UI.toast(on ? 'The demo button is shown on sign-in screens' : 'The demo button is hidden', 'ok'); }
               catch (err) { UI.toast(err.message, 'warn', 6000); }
               show('sub');
@@ -1754,6 +1766,7 @@
           drawTypes();
 
           body.querySelector('#save-settings').addEventListener('click', () => {
+            const before = Object.assign({}, Store.settings());
             if (!Auth.can('settings.write')) return UI.toast('Only an administrator can change settings', 'danger');
             const f = UI.formData(body);
             const patch = readNums();
@@ -1763,7 +1776,9 @@
             patch.bagSerialPrefix = String(f.bagSerialPrefix || 'EFPL-BG').toUpperCase().replace(/[^A-Z0-9-]/g, '');
             patch.siteName = f.siteName; patch.siteLocation = f.siteLocation; patch.headOfficeEmail = f.headOfficeEmail;
             Store.patchSettings(patch);
-            VH.audit('settings.update', 'settings', 'singleton', `full price ${patch.unitPrice} a bag at 100% fill, moisture line ${patch.moistureCalKg1}kg=${patch.moistureCalPct1}% to ${patch.moistureCalKg2}kg=${patch.moistureCalPct2}%`);
+            const changed = Object.keys(patch).filter((k) => String(before[k] ?? '') !== String(patch[k] ?? ''))
+              .map((k) => `${k}: ${before[k] ?? '—'} → ${patch[k]}`);
+            VH.audit('settings.update', 'settings', 'singleton', changed.length ? changed.join('; ') : 'Saved with no changes');
             UI.toast('Settings saved', 'ok');
           });
         }
@@ -1776,6 +1791,7 @@
             show('data');
           });
           const backup = (id) => body.querySelector(id).addEventListener('click', () => {
+            VH.audit('data.backup', 'data', 'backup', 'Backup downloaded');
             UI.download(`enerfab-biomass-backup-${D.todayISO()}.json`, JSON.stringify(App.exportData(), null, 2));
             UI.toast('Backup downloaded', 'ok');
           });
@@ -1808,6 +1824,8 @@
             if (!ok) return;
             const btn = e.target.closest('button');
             btn.disabled = true; btn.textContent = 'Downloading…';
+            VH.audit('data.redownload', 'data', 'device', 'This device cleared and downloaded again from the cloud');
+            await Sync.now('manual');          // the entry above has to reach the cloud first
             try {
               const phase = await Sync.redownload();
               UI.toast(phase === 'ok' ? 'This device is up to date with the cloud' : 'Cleared. It downloads again as soon as there is a connection', phase === 'ok' ? 'ok' : 'warn', 6000);

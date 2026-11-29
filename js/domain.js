@@ -27,7 +27,7 @@
       'bag.generate', 'bag.issue', 'bay.allocate', 'usage.request', 'usage.approve',
       'usage.consume', 'quality.report', 'quality.resolve', 'payment.approve',
       'payment.release', 'payment.pay', 'returns.write', 'report.read', 'audit.read',
-      'user.manage', 'settings.write', 'data.manage',
+      'user.manage', 'settings.write', 'data.manage', 'record.correct',
     ],
     supervisor: [
       'supplier.write', 'delivery.create', 'delivery.accept',
@@ -349,7 +349,7 @@
   /** A step in a payment's history, in plain words. */
   const PAYMENT_ACTION = {
     CREATED: 'Created', PENDING_SUPERVISOR: 'Sent to the supervisor', APPROVED: 'Approved',
-    SENT_TO_HEAD_OFFICE: 'Sent to Head Office', PAID: 'Paid', DEDUCTION_SET: 'Amount taken off changed', DRAFT: 'Draft',
+    SENT_TO_HEAD_OFFICE: 'Sent to Head Office', PAID: 'Paid', DEDUCTION_SET: 'Amount taken off changed', CORRECTED: 'Corrected by an administrator', DRAFT: 'Draft',
   };
   const paymentActionLabel = (a) => PAYMENT_ACTION[a] || String(a || '').replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
 

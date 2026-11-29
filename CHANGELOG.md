@@ -3,6 +3,37 @@
 All notable changes to the EnerFab Biomass Storage system.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.10.0] — 2026-11-29
+
+### Added
+
+* **Administrators can correct or delete anything saved**, even after later
+  steps used it: bag rounds, bag store records, daily bay checks, trucks,
+  gasifier requests and issues, payments, quality problems, numbered bags and
+  suppliers. A reason is required. Bays, the bag store, payments and numbered
+  bags are put right with the record. Deleted records are hidden everywhere
+  but kept in the database.
+* Every correction and deletion is written to the activity log with the old
+  and new values and the reason.
+
+### Changed
+
+* **The activity log now includes everyone, the owner too**, and also records
+  backups, downloads, prints, the announcement and demo switches and password
+  reset emails. Supplier and settings changes say what changed.
+* A log entry cannot be changed in the database after it is written.
+  **Publish the new `firebase.rules.json`**: until then the owner's entries
+  stay on the owner's device.
+
+### Fixed
+
+* **"This site can't be reached"**: the offline cache could hand the browser a
+  redirected or missing page. A wrong page address now opens the app.
+* Missing files are no longer cached as if they were real.
+* A slow connection is given 45 seconds, not 15, before it counts as offline.
+* Log entries made by another person on a shared device no longer block the
+  upload; they go up when that person signs in there again.
+
 ## [1.9.5] — 2026-11-13
 
 ### Fixed

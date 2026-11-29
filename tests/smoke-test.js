@@ -32,7 +32,7 @@ vc.on('error', (...a) => console.error('page error:', ...a));
 const SCRIPTS = [
   'js/config.js', 'js/store.js', 'js/domain.js', 'js/firebase.js', 'js/auth.js',
   'js/sync.js', 'js/ui.js', 'js/seed.js', 'js/app.js',
-  'js/views-core.js', 'js/views-stock.js', 'js/views-money.js', 'js/tutorial.js', 'js/help.js',
+  'js/views-core.js', 'js/views-stock.js', 'js/views-money.js', 'js/corrections.js', 'js/tutorial.js', 'js/help.js',
 ];
 
 const pageHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
@@ -330,8 +330,8 @@ function run() {
     const stored = Store.all('bags').filter((b) => b.deliveryId === pending.id && b.status === 'STORED');
     return stored.length === Math.min(pending.bagCount, freeSerials.length);
   });
-  check('the owner leaves no entry in the activity log', () => {
-    return !Store.all('audit').some((a) => a.by === 'w.v.k.kalhara@gmail.com');
+  check('what the owner does is in the activity log too', () => {
+    return Store.all('audit').some((a) => a.by === 'w.v.k.kalhara@gmail.com' && a.action === 'delivery.accept' && a.entityId === pending.id);
   });
 
   results.push('\nGASIFIER (requirements 5, 6) — done as an administrator');
@@ -341,7 +341,7 @@ function run() {
     return Store.all('users').some((u) => u.email === 'w.v.k.kalhara@gmail.com')
       && !Auth.listUsers().some((u) => u.email === 'w.v.k.kalhara@gmail.com');
   });
-  check('administrators have a Staff log: every person, filter by person, no owner entries', () => {
+  check('administrators have a Staff log: every person (owner too), filter by person', () => {
     App.navigate('admin');
     const tab = window.document.querySelector('[data-tab=staff]');
     if (!tab) return false;
@@ -353,7 +353,7 @@ function run() {
     who.value = person; who.dispatchEvent(new window.Event('change'));
     const rows = Store.all('audit').filter((a) => a.by === person);
     const shownFor = body.querySelector('#staff-results').textContent;
-    return /Staff log/.test(t1) && /By person/.test(t1) && !/w\.v\.k\.kalhara/.test(t1)
+    return /Staff log/.test(t1) && /By person/.test(t1) && /w\.v\.k\.kalhara/i.test(body.innerHTML)
       && rows.length > 0 && new RegExp(`${rows.length}`).test(shownFor);
   });
   check('an administrator gets no Subscription tab', () => {
@@ -1174,6 +1174,97 @@ function run() {
     return !list.includes('super_admin') && !list.includes('pending') && list.includes('supervisor');
   });
 
+  results.push('\nCORRECTIONS (an administrator puts mistakes right)');
+  closeModals();
+  session('admin', 'kasun.perera@efpl.org');
+  App.render();
+  const q = (sel) => window.document.querySelector(sel);
+  const type = (name, value) => { const el = q(`.modal [name="${name}"]`); el.value = String(value); };
+  const press = (act) => q(`.modal [data-fix-act=${act}]`).click();
+  const lastLog = (action) => Store.all('audit').filter((a) => a.action === action).pop();
+  const sup = Store.all('suppliers')[0];
+  const sup2 = Store.all('suppliers')[1];
+  const shelves = window.VH.bagStore();
+  const round = Store.add('bagIssues', { roundNo: 99, supplierId: sup.id, qty: 50, usedQty: 0, newQty: 50, serials: [], issuedAt: new Date().toISOString(), issuedBy: 'x@efpl.org' });
+
+  App.navigate('returns');
+  check('the bag store has a Correct button on each movement', () => !!q(`#view [data-fix="bagIssues"][data-fix-id="${round.id}"]`));
+  App.correct('bagIssues', round.id);
+  type('newQty', 5); press('save');
+  check('a correction without a reason is refused', () => Store.byId('bagIssues', round.id).newQty === 50 && /why/i.test(q('.modal .form-errors').textContent));
+  type('why', 'typed 50 instead of 5'); type('supplierId', sup2.id); press('save');
+  check('a bag round can be corrected, and the bag store follows', () => {
+    const r = Store.byId('bagIssues', round.id);
+    return r.newQty === 5 && r.qty === 5 && r.supplierId === sup2.id && r.editedBy === 'kasun.perera@efpl.org'
+      && window.VH.bagStore().new === shelves.new - 5;
+  });
+  check('the log says who, why, and old to new', () => {
+    const a = lastLog('correct.bagIssue');
+    return a.by === 'kasun.perera@efpl.org' && /typed 50 instead of 5/.test(a.detail) && /New bags given: 50 → 5/.test(a.detail);
+  });
+  closeModals();
+  App.correct('bagIssues', round.id);
+  type('why', 'entered twice');
+  press('delete');
+  q('.modal [data-ok]').click();
+  setTimeout(() => {
+    check('a deleted round leaves every total but stays in the database', () => !Store.all('bagIssues').some((r) => r.id === round.id)
+      && Store.byId('bagIssues', round.id).deleted === true && window.VH.bagStore().new === shelves.new);
+    check('the deletion is in the log with the reason', () => /entered twice/.test(lastLog('delete.bagIssue').detail));
+    closeModals();
+
+    const load = Store.byId('deliveries', pending.id);
+    const pay = () => Store.all('payments').find((x) => x.deliveryId === pending.id);
+    App.correct('deliveries', load.id);
+    type('unitPrice', 250); type('why', 'wrong price'); press('save');
+    check('correcting a truck updates its payment', () => pay().unitPrice === 250 && pay().netAmount === Domain.applyDeduction(load.bagCount, 250, load.deductionPct).netAmount
+      && Store.byId('deliveries', load.id).payableAmount === pay().netAmount && !!lastLog('correct.payment'));
+    closeModals();
+    App.correct('payments', pay().id);
+    type('status', 'PAID'); type('why', 'was paid by hand'); press('save');
+    check('a payment can be corrected', () => pay().status === 'PAID' && !!pay().paidAt);
+    closeModals();
+    App.correct('payments', pay().id);
+    type('status', 'PENDING_SUPERVISOR'); type('why', 'marked paid by mistake'); press('save');
+    check('a payment marked paid by mistake can be taken back', () => pay().status === 'PENDING_SUPERVISOR' && !pay().paidAt);
+    closeModals();
+
+    const run = Store.byId('usageRequests', useReq.id);
+    const inBay = window.VH.bagsInBay(run.bayId);
+    const used = window.VH.bagStore().used;
+    App.correct('usageRequests', run.id);
+    const first = run.typeWeights[0];
+    type('tb0', first.bags - 2); type('tk0', (first.bags - 2) * 22.5); type('bagsGood', run.bagsGood - 2); type('why', 'counted wrong'); press('save');
+    check('a gasifier issue can be corrected: bay and bag store follow', () => window.VH.bagsInBay(run.bayId) === inBay + 2
+      && window.VH.bagStore().used === used - 2 && Store.byId('usageRequests', run.id).avgBagKg === 22.5);
+    closeModals();
+    const left = Store.byId('usageRequests', run.id).bags;
+    const before = window.VH.bagsInBay(run.bayId);
+    App.correct('usageRequests', run.id);
+    type('why', 'never happened'); press('delete'); q('.modal [data-ok]').click();
+    setTimeout(() => {
+      check('deleting a gasifier issue puts the bags back in the bay', () => window.VH.bagsInBay(run.bayId) === before + left);
+      closeModals();
+      const paymentId = pay().id;
+      App.correct('deliveries', load.id);
+      type('why', 'duplicate truck'); press('delete'); q('.modal [data-ok]').click();
+      setTimeout(() => {
+        check('deleting a truck removes its payment and frees its numbered bags', () => !Store.all('deliveries').some((d) => d.id === load.id)
+          && !Store.all('payments').some((x) => x.id === paymentId) && !Store.all('bags').some((b) => b.deliveryId === load.id && b.status === 'STORED')
+          && !!lastLog('delete.payment') && !!lastLog('delete.delivery'));
+        closeModals();
+        check('every screen still draws after the corrections', () => Object.keys(App.routes).every((r) => { App.navigate(r); return !/Something went wrong/.test(q('#view').textContent); }));
+        session('storekeeper', 'chaminda.raj@efpl.org');
+        App.render(); App.navigate('returns');
+        check('only administrators can correct', () => !q('#view [data-fix]') && (App.correct('bagIssues', Store.all('bagIssues')[0].id), !q('.modal [data-fix-act]')));
+        finish();
+      }, 20);
+    }, 20);
+  }, 20);
+}
+
+function finish() {
+  const { Store } = window;
   results.push('\nOFFLINE QUEUE');
   check('writes are queued for the cloud', () => (Store.data.outbox || []).length > 0);
   check('queue drains without a network (no throw)', () => {

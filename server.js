@@ -86,7 +86,11 @@ const server = http.createServer((req, res) => {
   if (target !== ROOT && !target.startsWith(ROOT + path.sep)) return deny(res, 403, 'Forbidden');
 
   fs.stat(target, (err, stat) => {
-    if (err || !stat.isFile()) return deny(res, 404, 'Not found');
+    if (err || !stat.isFile()) {
+      // a page address typed wrongly opens the app; a missing file stays missing
+      if (!path.extname(rel)) { res.writeHead(302, { Location: '/' }); return res.end(); }
+      return deny(res, 404, 'Not found');
+    }
     const ext = path.extname(target).toLowerCase();
     res.writeHead(200, Object.assign(headers(ext), { 'Content-Length': stat.size }));
     if (req.method === 'HEAD') return res.end();

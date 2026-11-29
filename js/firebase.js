@@ -41,7 +41,9 @@
     UNAUTHORIZED: 'Session expired — sign in again.',
   };
 
-  async function request(url, options = {}, timeoutMs = 15000) {
+  /* A whole-yard download on a weak site signal can take well over 15 seconds;
+     giving up too early looks like "no connection" although there is one. */
+  async function request(url, options = {}, timeoutMs = 45000) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {

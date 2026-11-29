@@ -10,14 +10,13 @@
   /* ------------------------- shared view helpers --------------------- */
   const VH = {
     audit(action, entity, entityId, detail) {
-      // The activity log covers the staff. The owner account leaves no entries.
-      if (Auth.isSuper(Auth.current())) return;
+      // Every account is logged, administrators and the owner included.
       const me = Auth.current() || {};
       Store.add('audit', {
         at: new Date().toISOString(),
         by: String(me.email || 'system').toLowerCase(),
         name: me.name || '', role: Auth.role(),
-        action, entity, entityId: String(entityId || ''), detail: String(detail || '').slice(0, 500),
+        action, entity, entityId: String(entityId || ''), detail: String(detail || '').slice(0, 1500),
         device: Store.data.meta.deviceId,
       }, 'audit');
       // Keep the device copy to a size the tablet can hold; the cloud keeps it all.
@@ -131,7 +130,7 @@
      * serial numbers: a truck accepted without serials still fills its bays.
      * (Serials, when they are captured, are tracked on top of this.)
      */
-    bayLayers(bayId) {
+    bayLayers(bayId, skipUsageId) {
       const layers = [];
       for (const d of Store.all('deliveries')) {
         if (d.deleted || d.status !== 'ACCEPTED') continue;
@@ -143,7 +142,7 @@
       layers.sort((a, b) => String(a.since || '').localeCompare(String(b.since || '')));
       let out = 0;
       for (const u of Store.all('usageRequests')) {
-        if (!u.deleted && u.status === 'CONSUMED' && u.bayId === bayId) out += Number(u.bags) || 0;
+        if (!u.deleted && u.id !== skipUsageId && u.status === 'CONSUMED' && u.bayId === bayId) out += Number(u.bags) || 0;
       }
       for (const l of layers) {            // first in, first out
         if (out <= 0) break;
@@ -303,7 +302,7 @@
         for (const a of d.allocations || []) {
           if (a.bayId !== bayId) continue;
           rows.push({
-            at: d.acceptedAt || d.deliveredAt, kind: 'in', bags: a.bags, kgPerBag: d.avgBagKg || null,
+            coll: 'deliveries', id: d.id, at: d.acceptedAt || d.deliveredAt, kind: 'in', bags: a.bags, kgPerBag: d.avgBagKg || null,
             moisture: d.avgBagKg ? D.moistureFromWeight(d.avgBagKg, s) : null,
             ref: d.receiptNo, who: (Store.byId('suppliers', d.supplierId) || {}).name || '', note: VH.typeLabel(d.biomassType),
           });
@@ -312,14 +311,14 @@
       for (const u of Store.all('usageRequests')) {
         if (u.deleted || u.bayId !== bayId) continue;
         if (u.testBagKg && u.approvedAt) {
-          rows.push({ at: u.approvedAt, kind: 'weigh', bags: null, kgPerBag: u.testBagKg, moisture: D.moistureFromWeight(u.testBagKg, s), ref: u.requestNo, who: u.approvedBy || '', note: 'Test bag weighed before approval' });
+          rows.push({ coll: 'usageRequests', id: u.id, at: u.approvedAt, kind: 'weigh', bags: null, kgPerBag: u.testBagKg, moisture: D.moistureFromWeight(u.testBagKg, s), ref: u.requestNo, who: u.approvedBy || '', note: 'Test bag weighed before approval' });
         }
         if (u.status === 'CONSUMED') {
-          rows.push({ at: u.consumedAt, kind: 'out', bags: u.bags, kgPerBag: u.avgBagKg || null, moisture: u.avgBagKg ? D.moistureFromWeight(u.avgBagKg, s) : null, ref: u.requestNo, who: u.consumedBy || '', note: u.totalKg ? `${D.kg(u.totalKg)} to the gasifier` : 'To the gasifier' });
+          rows.push({ coll: 'usageRequests', id: u.id, at: u.consumedAt, kind: 'out', bags: u.bags, kgPerBag: u.avgBagKg || null, moisture: u.avgBagKg ? D.moistureFromWeight(u.avgBagKg, s) : null, ref: u.requestNo, who: u.consumedBy || '', note: u.totalKg ? `${D.kg(u.totalKg)} to the gasifier` : 'To the gasifier' });
         }
       }
       for (const c of VH.bayChecks(bayId)) {
-        rows.push({ at: c.at, kind: 'weigh', bags: null, kgPerBag: c.kg, moisture: D.moistureFromWeight(c.kg, s), ref: 'Daily check', who: c.recordedBy || '', note: c.note || 'One bag weighed' });
+        rows.push({ coll: 'bagReturns', id: c.id, at: c.at, kind: 'weigh', bags: null, kgPerBag: c.kg, moisture: D.moistureFromWeight(c.kg, s), ref: 'Daily check', who: c.recordedBy || '', note: c.note || 'One bag weighed' });
       }
       return rows.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
     },
@@ -348,19 +347,19 @@
         const by = r.recordedBy || '';
         if (r.kind === 'PURCHASE') {
           fresh += n(r.newQty);
-          moves.push({ at, kind: 'PURCHASE', what: 'New bags received', newD: n(r.newQty), usedD: 0, ref: r.returnNo, note: [r.vendor, r.note].filter(Boolean).join(' · '), by });
+          moves.push({ coll: 'bagReturns', id: r.id, at, kind: 'PURCHASE', what: 'New bags received', newD: n(r.newQty), usedD: 0, ref: r.returnNo, note: [r.vendor, r.note].filter(Boolean).join(' · '), by });
         } else if (r.kind === 'DISCARD') {
           const q = n(r.qty);
           if (r.shelf === 'NEW') fresh -= q; else used -= q;
           discarded += q; if (recent(at)) discarded30 += q;
-          moves.push({ at, kind: 'DISCARD', what: 'Thrown away', newD: r.shelf === 'NEW' ? -q : 0, usedD: r.shelf === 'NEW' ? 0 : -q, ref: r.returnNo, note: r.reason || r.note || '', by });
+          moves.push({ coll: 'bagReturns', id: r.id, at, kind: 'DISCARD', what: 'Thrown away', newD: r.shelf === 'NEW' ? -q : 0, usedD: r.shelf === 'NEW' ? 0 : -q, ref: r.returnNo, note: r.reason || r.note || '', by });
         } else if (r.kind === 'BAY_CHECK') {
           // daily bay checks are kept in the same list; they do not move bags
         } else if (r.kind === 'COUNT') {
           fresh += n(r.newDelta); used += n(r.usedDelta);
-          moves.push({ at, kind: 'COUNT', what: 'Store counted', newD: n(r.newDelta), usedD: n(r.usedDelta), ref: r.returnNo, note: `Counted ${n(r.newCounted).toLocaleString()} new and ${n(r.usedCounted).toLocaleString()} used${r.note ? ` · ${r.note}` : ''}`, by });
+          moves.push({ coll: 'bagReturns', id: r.id, at, kind: 'COUNT', what: 'Store counted', newD: n(r.newDelta), usedD: n(r.usedDelta), ref: r.returnNo, note: `Counted ${n(r.newCounted).toLocaleString()} new and ${n(r.usedCounted).toLocaleString()} used${r.note ? ` · ${r.note}` : ''}`, by });
         } else {
-          moves.push({ at, kind: 'OLD', what: 'Bag return (before the bag store)', newD: 0, usedD: 0, ref: r.returnNo, note: `${n(r.returnedBags)} checked: ${n(r.good)} good, ${n(r.repairable)} to repair, ${n(r.replaced)} replaced`, by });
+          moves.push({ coll: 'bagReturns', id: r.id, at, kind: 'OLD', what: 'Bag return (before the bag store)', newD: 0, usedD: 0, ref: r.returnNo, note: `${n(r.returnedBags)} checked: ${n(r.good)} good, ${n(r.repairable)} to repair, ${n(r.replaced)} replaced`, by });
         }
       }
       for (const i of Store.all('bagIssues')) {
@@ -368,16 +367,16 @@
         const sup = (Store.byId('suppliers', i.supplierId) || {}).name || '';
         if (i.usedQty !== undefined || i.newQty !== undefined) {
           used -= n(i.usedQty); fresh -= n(i.newQty);
-          moves.push({ at: i.issuedAt, kind: 'ISSUE', what: `Given to ${sup}`, newD: -n(i.newQty), usedD: -n(i.usedQty), ref: `Round ${i.roundNo}`, note: '', by: i.issuedBy || '' });
+          moves.push({ coll: 'bagIssues', id: i.id, at: i.issuedAt, kind: 'ISSUE', what: `Given to ${sup}`, newD: -n(i.newQty), usedD: -n(i.usedQty), ref: `Round ${i.roundNo}`, note: '', by: i.issuedBy || '' });
         } else {
-          moves.push({ at: i.issuedAt, kind: 'OLD', what: `Given to ${sup} (before the bag store)`, newD: 0, usedD: 0, ref: `Round ${i.roundNo}`, note: `${n(i.qty)} numbered bags`, by: i.issuedBy || '' });
+          moves.push({ coll: 'bagIssues', id: i.id, at: i.issuedAt, kind: 'OLD', what: `Given to ${sup} (before the bag store)`, newD: 0, usedD: 0, ref: `Round ${i.roundNo}`, note: `${n(i.qty)} numbered bags`, by: i.issuedBy || '' });
         }
       }
       for (const u of Store.all('usageRequests')) {
         if (u.deleted || u.status !== 'CONSUMED' || (u.bagsGood === undefined && u.bagsTorn === undefined)) continue;
         used += n(u.bagsGood);
         discarded += n(u.bagsTorn); if (recent(u.consumedAt)) discarded30 += n(u.bagsTorn);
-        moves.push({ at: u.consumedAt, kind: 'GASIFIER', what: 'Emptied at the gasifier', newD: 0, usedD: n(u.bagsGood), ref: u.requestNo, note: `${n(u.bagsGood)} good back to the store${n(u.bagsTorn) ? `, ${n(u.bagsTorn)} torn thrown away` : ''}`, by: u.consumedBy || '' });
+        moves.push({ coll: 'usageRequests', id: u.id, at: u.consumedAt, kind: 'GASIFIER', what: 'Emptied at the gasifier', newD: 0, usedD: n(u.bagsGood), ref: u.requestNo, note: `${n(u.bagsGood)} good back to the store${n(u.bagsTorn) ? `, ${n(u.bagsTorn)} torn thrown away` : ''}`, by: u.consumedBy || '' });
       }
       moves.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
       const withSuppliers = VH.supplierBags().reduce((a, x) => a + Math.max(0, x.holding), 0);
@@ -1255,6 +1254,7 @@
         <button class="nm-btn" data-act="labels"><i class="i i-tag"></i>Print bag labels</button>
         ${['AWAITING_ACCEPTANCE', 'REJECTED'].includes(d.status) && Auth.can('delivery.accept') ? '<button class="nm-btn primary" data-act="accept">Accept and allocate bay</button>' : ''}
         ${d.status === 'ACCEPTED' ? '<button class="nm-btn" data-act="invoice"><i class="i i-printer"></i>Invoice</button>' : ''}
+        ${VH.fixButton('deliveries', d.id, 'Correct or delete', 'nm-btn')}
       `,
       onMount(el, close) {
         el.addEventListener('click', (e) => {

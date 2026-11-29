@@ -713,7 +713,6 @@
       const data = Store.exportJSON();
       if (Auth.isSuper(Auth.current())) return data;
       data.users = (data.users || []).filter((u) => !Auth.isSuper(u));
-      data.audit = (data.audit || []).filter((a) => !Auth.isOwnerEmail(a.by));
       if (data.config && data.config.subscription) delete data.config.subscription.note;
       return data;
     },
@@ -785,7 +784,11 @@
         UI.whenSettled(() => {
           const me = Auth.current();
           if (window.VH && me && me.mode !== 'preview') window.VH.audit('auth.logout', 'user', me.email, 'Signed out');
-          Sync.stop(); Auth.logout(); this.render();
+          const leave = () => { Sync.stop(); Auth.logout(); this.render(); };
+          // Send this person's log entries while their sign-in can still do it.
+          const waiting = me && me.mode !== 'preview' && navigator.onLine !== false && me.idToken && (Store.data.outbox || []).length;
+          if (waiting) Promise.race([Sync.now('manual'), new Promise((done) => setTimeout(done, 4000))]).then(leave, leave);
+          else leave();
         });
         return;
       }
@@ -793,6 +796,7 @@
       if (what === 'account') { UI.whenSettled(() => this.accountDialog()); return; }
       if (what === 'training') { this.navigate('training'); return; }
       if (what === 'backup') {
+        if (window.VH) window.VH.audit('data.backup', 'data', 'backup', 'Backup downloaded');
         UI.download(`enerfab-biomass-backup-${D.todayISO()}.json`, JSON.stringify(this.exportData(), null, 2));
         UI.toast('Backup downloaded', 'ok');
       }

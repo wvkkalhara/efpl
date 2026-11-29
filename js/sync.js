@@ -330,6 +330,20 @@
   }
 
   /* ------------------------------ push ------------------------------- */
+  /* The database only lets a person upload log entries in their own name.
+     Entries another person made on this device wait until they sign in here
+     again, so they never block anyone else's upload. */
+  const mayUpload = (item) => {
+    if (item.coll !== 'audit') return true;
+    if (Auth().isPending()) return false;
+    const rec = Store.byId('audit', item.id);
+    if (!rec) return true;
+    const me = Auth().current() || {};
+    return String(rec.by || '').toLowerCase() === String(me.email || '').toLowerCase();
+  };
+  /** Uploads the signed-in person can send now. */
+  const sendable = () => (Store.data.outbox || []).filter(mayUpload);
+
   function cloudProfile(rec) {
     const profile = { email: rec.email, active: rec.active !== false, updatedAt: rec.updatedAt || new Date().toISOString() };
     if (typeof rec.name === 'string' && rec.name) profile.name = rec.name.slice(0, 120);
@@ -348,6 +362,7 @@
 
     const groups = new Map();
     for (const item of outbox) {
+      if (!mayUpload(item)) continue;
       if (!groups.has(item.coll)) groups.set(item.coll, []);
       groups.get(item.coll).push(item);
     }
@@ -457,7 +472,7 @@
     //    The background tick only downloads the whole yard every couple of
     //    minutes — unless this device has something to upload, in which case
     //    it must look first.
-    const hasUploads = (Store.data.outbox || []).length > 0;
+    const hasUploads = sendable().length > 0;
     //    With the live link open we hear about other devices' changes at
     //    once, so the background download only runs as a safety net.
     const every = state.live ? FULL_PULL_EVERY_MS * 3 : FULL_PULL_EVERY_MS;
@@ -720,7 +735,7 @@
   /** A local change was saved: upload it shortly, batching quick edits together. */
   function onLocalChange(reason) {
     if (/^(sync|renumber|seed|types-migrate|login|bootstrap)/.test(String(reason || ''))) return;
-    if (!(Store.data.outbox || []).length) return;
+    if (!sendable().length) return;
     clearTimeout(pushSoon);
     pushSoon = setTimeout(() => { if (running) again = true; else syncNow('change'); }, 2000);
   }
@@ -887,7 +902,7 @@
      */
     view() {
       const phase = state.phase === 'syncing' && state.quiet ? state.settled : state.phase;
-      const pending = (Store.data.outbox || []).length;
+      const pending = sendable().length;
       switch (phase) {
         case 'syncing': return { tone: 'connecting', text: 'Syncing…', detail: 'Bringing this device up to date' };
         case 'ok':

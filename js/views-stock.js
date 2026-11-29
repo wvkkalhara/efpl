@@ -79,7 +79,7 @@
 
             { label: 'Bay', render: (r) => esc(r.bayCode || '—') },
             { label: 'Updated', render: (r) => `<span class="muted small">${esc(dOnly(r.updatedAt))}</span>` },
-            { label: '', cls: 'actions', render: (r) => `<button class="nm-btn tiny" data-trace="${esc(r.serial)}">Trace</button>` },
+            { label: '', cls: 'actions', render: (r) => `<button class="nm-btn tiny" data-trace="${esc(r.serial)}">Trace</button> ${VH.fixButton('bags', r.id)}` },
           ],
         });
         UI.$$('[data-trace]', view).forEach((b) => b.addEventListener('click', () => {
@@ -351,7 +351,7 @@
   /** Create the starting bays once, on a yard that has none. */
   App.ensureBays = function () {
     if (Store.space !== 'live' || !Auth.current() || Auth.isPending()) return 0;
-    if (Store.all('bays').length) return 0;
+    if ((Store.data.bays || []).length) return 0;       // removed bays count: never re-make them
     if (!Auth.can('bay.allocate') && !Auth.can('delivery.accept')) return 0;
     const s = Store.settings();
     const n = Math.max(1, Math.min(200, Number(s.bayCount) || 30));
@@ -621,6 +621,7 @@
             { label: 'Moisture', render: (r) => VH.moistureBadge(r.moisture) },
             { label: 'Reference', render: (r) => `<b>${esc(r.ref || '')}</b><div class="muted small">${esc(r.note || '')}</div>` },
             { label: 'Who', render: (r) => `<span class="small">${esc(r.who || '')}</span>` },
+            ...(Auth.can('record.correct') ? [{ label: '', cls: 'actions', render: (r) => VH.fixButton(r.coll, r.id) }] : []),
           ],
         })}
         <p class="small muted">Moisture is read from the bag weight each time: on the weighbridge when a load came in, and at the gasifier when bags were taken out. A bag loses about ${s.dryingKgPerDay ?? 0.6} kg a day in between.</p>`,
@@ -735,6 +736,7 @@
               <div class="request-actions">
                 ${r.status === 'PENDING' && Auth.can('usage.approve') ? `<button class="nm-btn tiny primary" data-approve="${r.id}">Approve and choose bay</button>` : ''}
                 ${r.status === 'APPROVED' && Auth.can('usage.consume') ? `<button class="nm-btn tiny primary" data-consume="${r.id}">Weigh and feed</button>` : ''}
+                ${VH.fixButton('usageRequests', r.id)}
               </div>
             </div>`).join('')}</div>
         </section>` : ''}
@@ -755,6 +757,7 @@
               { label: 'Avg bag', cls: 'num', render: (r) => (r.avgBagKg ? `${r.avgBagKg} kg` : '—') },
               { label: 'Moisture', render: (r) => VH.moistureBadge(r.avgBagKg ? D.moistureFromWeight(r.avgBagKg, s) : null) },
               { label: 'Out weight', cls: 'num', render: (r) => (r.totalKg ? kg(r.totalKg) : '—') },
+              ...(Auth.can('record.correct') ? [{ label: '', cls: 'actions', render: (r) => VH.fixButton('usageRequests', r.id) }] : []),
             ],
           })}
         </section>`;

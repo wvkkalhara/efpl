@@ -303,8 +303,14 @@
       }
       return removed;
     },
-    all(coll) { return this.data[coll] || []; },
-    byId(coll, id) { return this.all(coll).find((r) => r.id === id) || null; },
+    /* Records an administrator deleted stay in the database (so the deletion
+       reaches every device) but no screen or total counts them. byId() still
+       finds them, so old references keep their names. */
+    all(coll) {
+      const list = this.data[coll] || [];
+      return coll === 'users' || coll === 'audit' ? list : list.filter((r) => !r.deleted);
+    },
+    byId(coll, id) { return (this.data[coll] || []).find((r) => r.id === id) || null; },
     where(coll, pred) { return this.all(coll).filter(pred); },
 
     nextSeq(name, start = 1) {
