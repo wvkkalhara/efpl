@@ -459,7 +459,9 @@
   async function round(reason) {
     const token = await Auth().idToken();
     if (!token) { set({ phase: 'signed-out' }); return; }
-    const manual = reason === 'manual';
+    // Pressing "Sync now", or opening the app, also retries uploads the database
+    // refused before (the rules may have been published since).
+    const manual = reason === 'manual' || reason === 'start';
 
     // 1. Who am I allowed to be? (roles, disabled accounts)
     const u = await pullUsers(token);
@@ -487,8 +489,16 @@
     await push(manual);
   }
 
+  let waiting = [];          // presses of "Sync now" made while a round was running
+
   async function syncNow(reason) {
-    if (running) { if (reason === 'manual') again = true; return; }
+    if (running) {
+      if (reason !== 'manual') return undefined;
+      // Someone asked: wait for this round to end, then do a real one, so the
+      // answer they are shown is true and refused uploads are tried again.
+      await new Promise((done) => waiting.push(done));
+      return syncNow(reason);
+    }
     const me = Auth().current();
     if (!me) { set({ phase: 'signed-out' }); return; }
     if (me.mode === 'preview' || Store.space === 'demo') return;   // the demo never syncs
@@ -518,6 +528,7 @@
     } finally {
       running = false;
       state.quiet = false;
+      waiting.splice(0).forEach((done) => done());
       // Stay online by ourselves: a failed round is tried again soon, a good
       // one re-opens any live link that has dropped.
       if (state.phase === 'ok' || state.phase === 'idle') { retryStep = 0; ensureLinks(); }

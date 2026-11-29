@@ -122,7 +122,7 @@
         ${canApprove ? '<button class="nm-btn primary" data-act="approve">Approve</button>' : ''}
         ${canRelease ? '<button class="nm-btn primary" data-act="release">Send to Head Office</button>' : ''}
         ${canPay ? '<button class="nm-btn primary" data-act="paid">Mark as paid</button>' : ''}
-        ${VH.fixButton('payments', p.id, 'Correct', 'nm-btn')}`,
+        ${VH.fixButton('payments', p.id, 'Edit', 'nm-btn')}`,
       onMount(el, close) {
         const readBank = VH.wireBankEditor(el);
         // Save typed bank details; false if they are not right yet.
@@ -578,7 +578,7 @@
         <h4>Description</h4><p>${esc(q.description)}</p>
         <h4>What will be done about it</h4><p>${esc(q.correctiveAction || '—')}</p>
         ${q.status === 'RESOLVED' ? `<p class="small t-ok">Resolved ${esc(dt(q.resolvedAt))} by ${esc(q.resolvedBy || '')}</p>` : ''}`,
-      footer: `${VH.fixButton('qualityIssues', q.id, 'Correct or delete', 'nm-btn')}${q.status === 'OPEN' && Auth.can('quality.resolve')
+      footer: `${VH.fixButton('qualityIssues', q.id, 'Edit or delete', 'nm-btn')}${q.status === 'OPEN' && Auth.can('quality.resolve')
         ? '<button class="nm-btn" data-act="notify">Supplier has been told</button><button class="nm-btn primary" data-act="resolve">Close the problem</button>' : ''}`,
       onMount(el, close) {
         el.addEventListener('click', (e) => {
@@ -613,7 +613,9 @@
       const sups = VH.supplierBags().filter((x) => x.given || x.back);
       const canStore = Auth.can('returns.write');
       const canIssue = Auth.can('bag.issue');
-      const KIND = { PURCHASE: ['New bags in', 'ok'], DISCARD: ['Thrown away', 'danger'], COUNT: ['Counted', 'info'], ISSUE: ['To supplier', 'warn'], GASIFIER: ['Back from the gasifier', 'ok'], OLD: ['Earlier record', 'muted'] };
+      const canEdit = Auth.can('record.correct');
+      const figureBox = (r, kind, value) => `<input class="nm-input tiny-input" type="number" min="0" step="1" inputmode="numeric" data-fig="${kind}" data-fig-sup="${esc(r.supplierId)}" data-back="${r.back}" value="${value}" aria-label="${kind === 'given' ? 'Given to' : 'Holding now,'} ${esc(r.supplier.name || '')}" />`;
+      const KIND = { PURCHASE: ['New bags in', 'ok'], DISCARD: ['Thrown away', 'danger'], COUNT: ['Counted', 'info'], ISSUE: ['To supplier', 'warn'], GASIFIER: ['Back from the gasifier', 'ok'], ADJUST: ['Edited', 'info'], OLD: ['Earlier record', 'muted'] };
       const signed = (v) => (v > 0 ? `+${v.toLocaleString()}` : v < 0 ? `−${Math.abs(v).toLocaleString()}` : '');
 
       view.innerHTML = `
@@ -643,11 +645,13 @@
             rows: sups, empty: 'No bags given to suppliers yet.',
             columns: [
               { label: 'Supplier', render: (r) => `<b>${esc(r.supplier.name || '—')}</b><div class="muted small">${esc(r.supplier.code || '')}</div>` },
-              { label: 'Given', cls: 'num', render: (r) => r.given.toLocaleString() },
+              { label: 'Given', cls: 'num', render: (r) => (canEdit ? figureBox(r, 'given', r.given) : r.given.toLocaleString()) },
               { label: 'Brought back full', cls: 'num', render: (r) => r.back.toLocaleString() },
-              { label: 'Holding now', cls: 'num', render: (r) => (r.holding >= 0 ? `<b>${r.holding.toLocaleString()}</b>` : `0<div class="muted small">used ${Math.abs(r.holding).toLocaleString()} of their own</div>`) },
+              { label: 'Holding now', cls: 'num', render: (r) => (canEdit
+                ? `${figureBox(r, 'holding', Math.max(0, r.holding))}${r.holding < 0 ? `<div class="muted small">used ${Math.abs(r.holding).toLocaleString()} of their own</div>` : ''}`
+                : r.holding >= 0 ? `<b>${r.holding.toLocaleString()}</b>` : `0<div class="muted small">used ${Math.abs(r.holding).toLocaleString()} of their own</div>`) },
               { label: 'Last round', render: (r) => `<span class="muted small">${esc(r.last ? dOnly(r.last) : '—')}</span>` },
-              { label: '', cls: 'actions', render: (r) => (canIssue ? `<button class="nm-btn tiny" data-issue-to="${esc(r.supplierId)}">Issue</button>` : '') },
+              { label: '', cls: 'actions', render: (r) => `${canEdit ? `<button class="nm-btn tiny primary" data-save-fig="${esc(r.supplierId)}" hidden>Save</button> <button class="nm-btn tiny" data-rounds-of="${esc(r.supplierId)}">Edit</button> ` : ''}${canIssue ? `<button class="nm-btn tiny" data-issue-to="${esc(r.supplierId)}">Issue</button>` : ''}` },
             ],
           })}
         </section>
@@ -675,8 +679,102 @@
       on('#bs-count', () => App.countBagStore());
       on('#bs-issue', () => App.issueBags());
       UI.$$('[data-issue-to]', view).forEach((b) => b.addEventListener('click', () => App.issueBags(b.dataset.issueTo)));
+      // type over Given or Holding now, then Save (or Enter)
+      UI.$$('[data-fig]', view).forEach((box) => {
+        const row = box.closest('tr');
+        const save = row.querySelector('[data-save-fig]');
+        box.addEventListener('input', () => {
+          const other = row.querySelector(`[data-fig="${box.dataset.fig === 'given' ? 'holding' : 'given'}"]`);
+          const back = Number(box.dataset.back) || 0, v = Number(box.value) || 0;
+          other.value = box.dataset.fig === 'given' ? Math.max(0, v - back) : v + back;
+          save.dataset.typed = box.dataset.fig;
+          save.hidden = false;
+        });
+        box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } });
+      });
+      UI.$$('[data-save-fig]', view).forEach((b) => b.addEventListener('click', () => {
+        if (!b.dataset.typed) return;
+        const value = b.closest('tr').querySelector(`[data-fig="${b.dataset.typed}"]`).value;
+        const error = App.saveBagFigure(b.dataset.saveFig, b.dataset.typed, value, 'NEW', '');
+        if (error) return UI.toast(error, 'warn');
+        App.refresh();
+      }));
+      UI.$$('[data-rounds-of]', view).forEach((b) => b.addEventListener('click', () => App.supplierRounds(b.dataset.roundsOf)));
     },
   });
+
+  /**
+   * "Edit" on a supplier's row (administrators): type the right "Given" or
+   * "Holding now" figure. The difference is saved as its own entry, so the
+   * bag store follows and the movements show who changed what. A single round
+   * can still be edited or deleted from the list underneath.
+   */
+  App.saveBagFigure = function (supplierId, kind, value, shelf, why) {
+    if (!Auth.can('record.correct')) return 'Only an administrator can edit these figures';
+    if (String(value).trim() === '' || !Number.isInteger(Number(value)) || Number(value) < 0) return 'Enter a whole number, 0 or more';
+    const now = () => VH.supplierBags().find((x) => x.supplierId === supplierId) || { given: 0, back: 0, holding: 0 };
+    const at = now();
+    const delta = (kind === 'given' ? Number(value) : Number(value) + at.back) - at.given;
+    if (!delta) return 'Nothing was changed';
+    const used = shelf === 'USED';
+    const name = supplierName(supplierId);
+    const rec = Store.add('bagIssues', {
+      adjustment: true, supplierId, roundNo: 0, qty: delta, usedQty: used ? delta : 0, newQty: used ? 0 : delta,
+      serials: [], issuedAt: new Date().toISOString(), issuedBy: Auth.current().email, reason: why || '',
+    }, 'bag-adjust');
+    const after = now();
+    VH.audit('correct.supplierBags', 'bagIssue', rec.id,
+      `${name}: bags edited${why ? ` · why: ${why}` : ''} · Given: ${at.given} → ${after.given}; Holding now: ${at.holding} → ${after.holding}; ${used ? 'used' : 'new'} bags in the store ${delta > 0 ? 'less' : 'more'} ${Math.abs(delta)}`);
+    UI.toast(`${name}: given ${after.given}, holding ${Math.max(0, after.holding)}`, 'ok', 5000);
+    return '';
+  };
+
+  App.supplierRounds = function (supplierId) {
+    if (!Auth.can('record.correct')) return UI.toast('Only an administrator can edit these figures', 'danger');
+    const now = () => VH.supplierBags().find((x) => x.supplierId === supplierId) || { given: 0, back: 0, holding: 0 };
+    const row = now();
+    const name = supplierName(supplierId);
+    const rounds = Store.where('bagIssues', (i) => i.supplierId === supplierId)
+      .sort((a, b) => String(b.issuedAt || '').localeCompare(String(a.issuedAt || '')));
+    UI.modal({
+      title: `Edit bags of ${name}`,
+      size: 'md',
+      help: false,
+      body: `<div class="form-errors" role="alert"></div>
+        <div class="grid-2">
+          ${UI.field('Given', UI.input('given', { type: 'number', min: 0, value: row.given }))}
+          ${UI.field('Holding now', UI.input('holding', { type: 'number', min: 0, value: Math.max(0, row.holding) }))}
+        </div>
+        <p class="muted small">Type the right figure in either box; the other follows. Brought back full is <b>${row.back.toLocaleString()}</b>: it comes from the trucks, so edit a truck under Deliveries if that is wrong.</p>
+        ${UI.field('The difference goes back to, or comes from', UI.select('shelf', [{ value: 'NEW', label: 'New bags in the store' }, { value: 'USED', label: 'Used bags in the store' }]))}
+        ${UI.field('Why is it being changed? (required)', UI.input('why', { placeholder: 'Entered twice, typing mistake…' }))}
+        ${rounds.length ? `<h4>Or edit one entry</h4>${UI.table({
+          rows: rounds,
+          columns: [
+            { label: 'When', render: (i) => esc(dt(i.issuedAt)) },
+            { label: 'Entry', render: (i) => (i.adjustment ? 'Figure edited' : `Round ${esc(i.roundNo)}`) },
+            { label: 'Bags', cls: 'num', render: (i) => ((i.usedQty !== undefined || i.newQty !== undefined) ? (Number(i.usedQty) || 0) + (Number(i.newQty) || 0) : (Number(i.qty) || 0)).toLocaleString() },
+            { label: '', cls: 'actions', render: (i) => VH.fixButton('bagIssues', i.id) },
+          ],
+        })}` : ''}`,
+      footer: '<button class="nm-btn" data-close>Cancel</button><button class="nm-btn primary" data-act="save">Save changes</button>',
+      onMount(el, close) {
+        const box = (n) => el.querySelector(`[name=${n}]`);
+        const first = { given: box('given').value, holding: box('holding').value };
+        let typed = 'given';
+        box('given').addEventListener('input', () => { typed = 'given'; box('holding').value = Math.max(0, (Number(box('given').value) || 0) - row.back); });
+        box('holding').addEventListener('input', () => { typed = 'holding'; box('given').value = (Number(box('holding').value) || 0) + row.back; });
+        el.querySelector('[data-act=save]').addEventListener('click', () => {
+          const value = box(typed).value;
+          const why = box('why').value.trim();
+          if (!why) return UI.showErrors(el, ['Write why it is being changed']);
+          const error = value === first[typed] ? 'Nothing was changed' : App.saveBagFigure(supplierId, typed, value, box('shelf').value, why);
+          if (error) return UI.showErrors(el, [error]);
+          close(); App.refresh();
+        });
+      },
+    });
+  };
 
   const storeRecordNo = () => 'BS-' + String(Store.nextSeq('bagReturn', 1)).padStart(4, '0');
 

@@ -3,6 +3,33 @@
 All notable changes to the EnerFab Biomass Storage system.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.10.3] — 2026-11-29
+
+### Changed
+
+* **Type straight over "Given" or "Holding now"** in the table (administrators),
+  then press Save or Enter. The difference moves to or from the new bags in the
+  store and is logged. To choose used bags or write a reason, use Edit.
+
+## [1.10.2] — 2026-11-29
+
+### Changed
+
+* **Edit button on every "Bags with suppliers" row** (administrators): type
+  the right "Given" or "Holding now" figure, with a reason. The difference
+  moves to or from the bag store and is logged. A single round can also be
+  changed or deleted from the same box.
+* The "Correct" buttons are now called **Edit**.
+
+## [1.10.1] — 2026-11-29
+
+### Fixed
+
+* **Refused changes could stay stuck.** Pressing the status label during a
+  background sync did not retry them, and still said "Live and up to date".
+  It now waits, retries and reports what really happened. Opening the app
+  retries them too, for example after new database rules are published.
+
 ## [1.10.0] — 2026-11-29
 
 ### Added

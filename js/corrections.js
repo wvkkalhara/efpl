@@ -73,7 +73,7 @@
   function form(coll, id, spec) {
     const fields = spec.fields.map((f) => Object.assign(f, { value: text(f.value) }));
     UI.modal({
-      title: `Correct ${spec.ref}`,
+      title: `Edit ${spec.ref}`,
       size: 'md',
       help: false,
       body: `<div class="form-errors" role="alert"></div>
@@ -81,7 +81,7 @@
         <div class="grid-2">${fields.map((f) => UI.field(f.label, control(f), f.hint ? esc(f.hint) : '')).join('')}</div>
         ${UI.field('Why is it being changed? (required)', UI.input('why', { placeholder: 'Entered twice, wrong supplier, typing mistake…' }))}`,
       footer: `${spec.remove ? '<button class="nm-btn danger-ghost" data-fix-act="delete">Delete this record</button>' : ''}
-        <button class="nm-btn" data-close>Cancel</button><button class="nm-btn primary" data-fix-act="save">Save correction</button>`,
+        <button class="nm-btn" data-close>Cancel</button><button class="nm-btn primary" data-fix-act="save">Save changes</button>`,
       onMount(el, close) {
         const read = (key) => String((el.querySelector(`.modal-body [name="${key}"]`) || {}).value || '').trim();
         // browsers tidy some values (a select with no match, line endings): compare with what is on screen
@@ -131,6 +131,15 @@
   const issuedBags = (issueId) => Store.where('bags', (b) => b.bagIssueId === issueId && b.status === 'ISSUED');
 
   function bagIssue(r) {
+    if (r.adjustment) {
+      return {
+        kind: 'bagIssue', ref: `edited figure of ${supName(r.supplierId)}`,
+        intro: `This entry changed the bags given by ${num(r.qty) > 0 ? '+' : ''}${num(r.qty)}. Delete it to undo that.`,
+        fields: [{ key: 'reason', label: 'Reason written', value: r.reason }],
+        save(v) { amend('bagIssues', r.id, { reason: v.reason }); },
+        remove: { warning: 'The figures go back to what they were before this edit.', run() {} },
+      };
+    }
     const counted = r.usedQty !== undefined || r.newQty !== undefined;
     return {
       kind: 'bagIssue', ref: `Round ${r.roundNo} to ${supName(r.supplierId)}`,
@@ -643,7 +652,7 @@
   };
 
   /** The button screens put next to a record; empty for everyone but administrators. */
-  VH.fixButton = (coll, id, label = 'Correct', cls = 'nm-btn tiny') =>
+  VH.fixButton = (coll, id, label = 'Edit', cls = 'nm-btn tiny') =>
     (can() ? `<button type="button" class="${cls}" data-fix="${esc(coll)}" data-fix-id="${esc(id)}">${esc(label)}</button>` : '');
 
   document.addEventListener('click', (e) => {

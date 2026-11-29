@@ -365,7 +365,10 @@
       for (const i of Store.all('bagIssues')) {
         if (i.deleted) continue;
         const sup = (Store.byId('suppliers', i.supplierId) || {}).name || '';
-        if (i.usedQty !== undefined || i.newQty !== undefined) {
+        if (i.adjustment) {
+          used -= n(i.usedQty); fresh -= n(i.newQty);
+          moves.push({ coll: 'bagIssues', id: i.id, at: i.issuedAt, kind: 'ADJUST', what: `Figures of ${sup} edited`, newD: -n(i.newQty), usedD: -n(i.usedQty), ref: 'Edit', note: i.reason || '', by: i.issuedBy || '' });
+        } else if (i.usedQty !== undefined || i.newQty !== undefined) {
           used -= n(i.usedQty); fresh -= n(i.newQty);
           moves.push({ coll: 'bagIssues', id: i.id, at: i.issuedAt, kind: 'ISSUE', what: `Given to ${sup}`, newD: -n(i.newQty), usedD: -n(i.usedQty), ref: `Round ${i.roundNo}`, note: '', by: i.issuedBy || '' });
         } else {
@@ -399,7 +402,7 @@
         const q = (i.usedQty !== undefined || i.newQty !== undefined) ? (Number(i.usedQty) || 0) + (Number(i.newQty) || 0) : (Number(i.qty) || 0);
         const r = out.get(i.supplierId) || { given: 0, back: 0, last: null };
         r.given += q;
-        if (!r.last || String(i.issuedAt) > String(r.last)) r.last = i.issuedAt;
+        if (!i.adjustment && (!r.last || String(i.issuedAt) > String(r.last))) r.last = i.issuedAt;
         out.set(i.supplierId, r);
       }
       for (const d of Store.all('deliveries')) {
@@ -1254,7 +1257,7 @@
         <button class="nm-btn" data-act="labels"><i class="i i-tag"></i>Print bag labels</button>
         ${['AWAITING_ACCEPTANCE', 'REJECTED'].includes(d.status) && Auth.can('delivery.accept') ? '<button class="nm-btn primary" data-act="accept">Accept and allocate bay</button>' : ''}
         ${d.status === 'ACCEPTED' ? '<button class="nm-btn" data-act="invoice"><i class="i i-printer"></i>Invoice</button>' : ''}
-        ${VH.fixButton('deliveries', d.id, 'Correct or delete', 'nm-btn')}
+        ${VH.fixButton('deliveries', d.id, 'Edit or delete', 'nm-btn')}
       `,
       onMount(el, close) {
         el.addEventListener('click', (e) => {

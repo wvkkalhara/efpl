@@ -1189,6 +1189,45 @@ function run() {
 
   App.navigate('returns');
   check('the bag store has a Correct button on each movement', () => !!q(`#view [data-fix="bagIssues"][data-fix-id="${round.id}"]`));
+  const second = Store.add('bagIssues', { roundNo: 100, supplierId: sup.id, qty: 1, usedQty: 0, newQty: 1, serials: [], issuedAt: new Date().toISOString(), issuedBy: 'x@efpl.org' });
+  App.navigate('returns');
+  check('each supplier row has an Edit button that lists the rounds behind it', () => {
+    q(`#view [data-rounds-of="${sup.id}"]`).click();
+    const ok = !!q(`.modal [data-fix-id="${round.id}"]`) && !!q(`.modal [data-fix-id="${second.id}"]`);
+    closeModals();
+    Store.remove('bagIssues', second.id);
+    return ok;
+  });
+  check('Given and Holding can be typed directly; the store and the log follow', () => {
+    const row = () => window.VH.supplierBags().find((x) => x.supplierId === sup.id);
+    const was = row(), store = window.VH.bagStore().new;
+    App.supplierRounds(sup.id);
+    const box = q('.modal [name=holding]');
+    box.value = String(Math.max(0, was.holding) + 7); box.dispatchEvent(new window.Event('input'));
+    const follows = Number(q('.modal [name=given]').value) === Number(box.value) + was.back;
+    type('why', 'counted at the supplier');
+    q('.modal [data-act=save]').click();
+    const edit = Store.all('bagIssues').find((i) => i.adjustment);
+    const ok = follows && row().holding === Number(box.value) && row().last === was.last
+      && window.VH.bagStore().new === store - (row().given - was.given) && /counted at the supplier/.test(lastLog('correct.supplierBags').detail);
+    closeModals();
+    Store.remove('bagIssues', edit.id);                 // undone again
+    return ok && row().given === was.given;
+  });
+  check('the numbers in the table can be typed over and saved in place', () => {
+    App.navigate('returns');
+    const row = () => window.VH.supplierBags().find((x) => x.supplierId === sup.id);
+    const was = row();
+    const box = q(`#view [data-fig="given"][data-fig-sup="${sup.id}"]`);
+    box.value = String(was.given + 3); box.dispatchEvent(new window.Event('input'));
+    const save = q(`#view [data-save-fig="${sup.id}"]`);
+    const shown = !save.hidden;
+    save.click();
+    const edit = Store.all('bagIssues').find((i) => i.adjustment);
+    const ok = shown && row().given === was.given + 3 && /Given: /.test(lastLog('correct.supplierBags').detail);
+    Store.remove('bagIssues', edit.id);
+    return ok && row().given === was.given;
+  });
   App.correct('bagIssues', round.id);
   type('newQty', 5); press('save');
   check('a correction without a reason is refused', () => Store.byId('bagIssues', round.id).newQty === 50 && /why/i.test(q('.modal .form-errors').textContent));

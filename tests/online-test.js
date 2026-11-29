@@ -356,6 +356,35 @@ async function run() {
     return !patches.some((p) => /^users\/uid-[as]$/.test(p[0]));
   });
 
+  results.push('\nREFUSED UPLOADS (database rules not published yet)');
+  signInAs('admin', 'kasun.perera@efpl.org');
+  let rules = false;                 // false: the database refuses the activity log
+  FB.get = async () => { await sleep(15); if (!net.up) throw netError(); return null; };
+  FB.patch = async (p) => {
+    if (p === 'auditLog' && !rules) throw new FB.FBError('Permission denied', 'PERMISSION_DENIED', 401);
+    return {};
+  };
+  Store.add('audit', { id: 'aud_held', at: new Date().toISOString(), by: 'kasun.perera@efpl.org', action: 'test.held' });
+  const held = () => (Store.data.outbox || []).some((o) => o.id === 'aud_held');
+  for (let i = 0; i < 7; i++) await Sync.now('manual');
+  await check('a refused entry stays on the device and is reported', async () => held() && Sync.view().tone === 'problem');
+  rules = true;
+  await check('background rounds leave a long-refused entry parked', async () => { await Sync.now('interval'); return held(); });
+  await check('pressing Sync during a background round still retries it, and only then reports success', async () => {
+    const background = Sync.now('interval');
+    await Sync.now('manual');
+    await background;
+    return !held() && Sync.state.phase === 'ok';
+  });
+  rules = false;
+  Store.add('audit', { id: 'aud_held2', at: new Date().toISOString(), by: 'kasun.perera@efpl.org', action: 'test.held' });
+  for (let i = 0; i < 7; i++) await Sync.now('manual');
+  rules = true;
+  await check('opening the app again retries it too', async () => {
+    await Sync.now('start');
+    return !(Store.data.outbox || []).some((o) => o.id === 'aud_held2');
+  });
+
   Sync.stop();
   console.log('\n================ EnerFab Biomass Storage · staying online ================');
   console.log(results.join('\n'));
