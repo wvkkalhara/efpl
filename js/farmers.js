@@ -85,7 +85,7 @@
         const all = rows();
         const list = q ? all.filter((r) => `${r.name} ${r.code} ${supName(r.supplierId)} ${r.rec.phone || ''} ${r.rec.address || ''} ${r.rec.nic || ''}`.toLowerCase().includes(q.toLowerCase())) : all;
         view.querySelector('#farmer-stats').innerHTML = `
-          ${UI.stat('Registered farmers', `${all.filter((r) => r.kind === 'farmer').length}`, 'under their suppliers')}
+          ${UI.stat('Farmers in total', `${all.length}`, `${all.filter((r) => r.kind === 'farmer').length} registered, ${all.filter((r) => r.kind === 'own').length} supplier himself`)}
           ${UI.stat('Suppliers who are also farmers', `${all.filter((r) => r.kind === 'own').length}`, 'supply their own wood')}
           ${UI.stat('Loads with a farmer recorded', `${Store.where('deliveries', (d) => VH.farmersOf(d).length).length}`, `of ${Store.all('deliveries').length} loads`)}
           ${UI.stat('Supplier with most farmers', (() => { const c = {}; all.filter((r) => r.kind === 'farmer').forEach((r) => { c[r.supplierId] = (c[r.supplierId] || 0) + 1; }); const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return top ? esc(supName(top[0])) : '—'; })(), '')}`;

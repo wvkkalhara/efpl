@@ -3,6 +3,12 @@
 All notable changes to the EnerFab Biomass Storage system.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.13.5] — 2026-12-11
+
+### Fixed
+
+* The Farmers screen total now counts everyone in the list, including suppliers who grow their own wood. It showed 0 while listing one.
+
 ## [1.13.4] — 2026-12-11
 
 ### Changed
