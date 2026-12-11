@@ -300,7 +300,7 @@
           rows: list, empty: 'No suppliers yet.', rowKey: (r) => r.id,
           columns: [
             { label: 'Code', render: (r) => `<b class="mono">${esc(r.code)}</b>` },
-            { label: 'Supplier', render: (r) => `${esc(r.name)}<div class="muted small">${esc(r.address || '')}</div>` },
+            { label: 'Supplier', render: (r) => `${esc(r.name)}${r.isFarmer ? ` ${badge('also a farmer', 'info')}` : ''}<div class="muted small">${esc(r.address || '')}</div>` },
             { label: 'Contact', render: (r) => `${esc(r.phone || '—')}<div class="muted small">${esc(r.nic || '')}</div>` },
             { label: 'Bank', render: (r) => (VH.hasBank(r) ? `<span class="small">${esc(r.bankName || r.bank || '')}</span><div class="muted small mono">${esc(r.bankAccount || '')}</div>` : '<span class="t-warn small">not on file</span>') },
             { label: 'Bags, last 30 days', cls: 'num', render: (r) => Store.where('deliveries', (d) => d.supplierId === r.id && d.status === 'ACCEPTED' && Date.now() - Date.parse(d.acceptedAt || 0) < 30 * 864e5).reduce((a, d) => a + d.bagCount, 0).toLocaleString() },
@@ -330,6 +330,7 @@
           ${UI.field('Address / village', UI.input('address', { value: s ? s.address : '' }))}
           ${UI.field('Status', UI.select('status', [{ value: 'ACTIVE', label: 'Active' }, { value: 'INACTIVE', label: 'Inactive' }], { value: s ? s.status : 'ACTIVE' }))}
         </div>
+        <label class="check"><input type="checkbox" name="isFarmer" ${s && s.isFarmer ? 'checked' : ''} /> <span>This supplier also grows wood himself (he is a farmer too). "His own wood" is then offered when his truck is received.</span></label>
         <h4>Bank details for payment</h4>
         <div class="grid-2">
           ${UI.field('Bank', UI.input('bankName', { value: s ? (s.bankName || s.bank || '') : '', placeholder: 'Bank of Ceylon', list: 'bank-list' }))}
@@ -350,7 +351,7 @@
           UI.showErrors(el, errors);
           if (errors.length) return;
           const payload = {
-            name: f.name, nic: f.nic, phone: f.phone, address: f.address, status: f.status,
+            name: f.name, nic: f.nic, phone: f.phone, address: f.address, status: f.status, isFarmer: !!f.isFarmer,
             bankName: f.bankName, bankBranch: f.bankBranch, bankAccount: f.bankAccount, bankAccountName: f.bankAccountName,
             bank: [f.bankName, f.bankAccount].filter(Boolean).join(' · '),
           };
@@ -394,6 +395,8 @@
           <div class="nm-inset pad-sm">
             <h4>Contact</h4>
             <p>${esc(s.phone || '—')}<br/><span class="muted">${esc(s.address || '')}<br/>${esc(s.nic || '')}</span></p>
+            <h4>Farmers</h4>
+            <p>${s.isFarmer ? 'Also grows wood himself. ' : ''}${Store.where('farmers', (x) => x.supplierId === s.id).length} registered under him.</p>
             <h4>Score</h4>
             <p>Avg fill <b>${avgFill === null ? '—' : `${avgFill}%`}</b><br/>
                Quality issues <b>${issues.length}</b> (${issues.filter((i) => i.status === 'OPEN').length} open)</p>

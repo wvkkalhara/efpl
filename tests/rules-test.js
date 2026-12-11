@@ -106,6 +106,9 @@ const P1 = 'biomass/payments/p1';
 no('a stranger writes nothing', db, null, P1, payment('PAID'));
 no('a person waiting for a role writes nothing', db, P.pending, 'biomass/suppliers/s2', rec('s2'));
 no('an auditor changes nothing', db, P.auditor, 'biomass/suppliers/s2', rec('s2'));
+yes('a store keeper registers a farmer', db, P.storekeeper, 'biomass/farmers/f1', rec('f1', { name: 'F', supplierId: 's1' }));
+no('an operator cannot register a farmer', db, P.operator, 'biomass/farmers/f1', rec('f1', { name: 'F' }));
+no('only an administrator deletes a farmer', setAt(db, ['biomass', 'farmers', 'f1'], rec('f1')), P.storekeeper, 'biomass/farmers/f1', null);
 no('an operator cannot change a bank account', db, P.operator, 'biomass/suppliers/s1', rec('s1', { name: 'A', bankAccount: '999' }));
 yes('a store keeper can add a supplier', db, P.storekeeper, 'biomass/suppliers/s2', rec('s2', { name: 'B' }));
 no('an operator cannot mark a payment paid', db, P.operator, P1, payment('PAID'));
@@ -139,7 +142,9 @@ no('only an administrator types over bag figures', db, P.storekeeper, 'biomass/b
 no('an operator cannot give out bags', db, P.operator, 'biomass/bagIssues/i2', rec('i2', { qty: 5 }));
 yes('an operator records a daily bay check', db, P.operator, 'biomass/bagReturns/c1', rec('c1', { kind: 'BAY_CHECK' }));
 no('an operator cannot count the bag store', db, P.operator, 'biomass/bagReturns/c2', rec('c2', { kind: 'COUNT' }));
-yes('a supervisor removes an empty bay', db, P.supervisor, 'biomass/bays/b1', rec('b1', { code: 'BAY-1', deleted: true }));
+no('only an administrator deletes a bay', db, P.supervisor, 'biomass/bays/b1', rec('b1', { code: 'BAY-1', deleted: true }));
+yes('an administrator deletes a bay', db, P.admin, 'biomass/bays/b1', rec('b1', { code: 'BAY-1', deleted: true }));
+yes('a supervisor can still change a bay', db, P.supervisor, 'biomass/bays/b1', rec('b1', { code: 'BAY-1', capacityBags: 250 }));
 
 // roles an administrator has edited
 const custom = setAt(db, ['biomass', 'settings', 'roles'], { storekeeper: { may: { delivery_accept: true } }, accounts: { none: true } });

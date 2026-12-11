@@ -32,6 +32,7 @@
     { group: 'Money', items: [
       { id: 'payments', label: 'Payments', short: 'Payments', icon: 'wallet', see: ['payment.split', 'payment.approve', 'payment.release', 'payment.pay', 'audit.read'] },
       { id: 'suppliers', label: 'Suppliers', short: 'Suppliers', icon: 'truck', see: ['supplier.write', 'payment.release', 'audit.read'] },
+      { id: 'farmers', label: 'Farmers', short: 'Farmers', icon: 'leaf', see: ['supplier.write', 'audit.read'] },
 
     ] },
     { group: 'Insight', items: [

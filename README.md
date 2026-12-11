@@ -41,7 +41,7 @@ No framework and no runtime dependencies — the app is plain HTML, CSS and Java
 | 7 | Incoming vs outgoing bags and kg | Dashboard · Reports |
 | 8 | Multiple biomass types (Gliricidia, Ipil Ipil, cinnamon, off-cuts, shell) | Settings · seeded |
 | 9 | Payment on acceptance → supervisor → Head Office | Payments |
-| 10 | ~~Farmer list required before release~~ — removed on request (Nov 2026) | — |
+| 10 | Farmers registered under their suppliers; the farmer (or several, or the supplier's own wood) is chosen when a truck is received. Not required for payment. | Farmers · Receive biomass |
 | 11 | Problem traced back to the supplier | Trace a bag · Quality |
 | 12 | Receipt number + printed sticker + invoice, logo and bank details on every print | Print receipt · Invoice · Print labels |
 | 13 | Supplier writes supplier no. + farmer no. on the tag | Label write-in boxes |

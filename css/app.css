@@ -1336,3 +1336,25 @@ label.check input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: va
 .type-row .type-name { align-self: center; font-size: 1rem; }
 .type-row .field { margin: 0; }
 @media (max-width: 520px) { .type-row { grid-template-columns: 1fr 1fr; } .type-row .type-name { grid-column: 1 / -1; } }
+
+/* ------------------------ calculator button ------------------------ */
+.calc-fab {
+  position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 90;
+  width: 56px; height: 56px; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--leaf); color: #fff; display: grid; place-items: center;
+  box-shadow: 0 10px 26px -8px rgba(8, 24, 12, .55), 0 0 0 4px rgba(255, 255, 255, .85);
+  transition: transform .18s var(--ease-out), background .18s ease;
+}
+.calc-fab:hover { background: var(--leaf-dark); transform: translateY(-2px); }
+.calc-fab:active { transform: scale(.96); }
+.calc-fab .ico { width: 26px; height: 26px; }
+.toast-stack { right: 92px; }
+.calc-tabs { margin-bottom: 8px; }
+.calc-foot { margin-top: 14px; }
+.veh-add { align-items: end; }
+.farmer-pick { margin-top: 12px; }
+@media (max-width: 760px) {
+  .calc-fab { right: 14px; bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
+  .toast-stack { right: 14px; bottom: calc(var(--tabbar-h) + 76px + env(safe-area-inset-bottom, 0px)); }
+}
+@media print { .calc-fab { display: none !important; } }

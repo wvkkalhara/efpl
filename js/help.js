@@ -81,6 +81,9 @@
         'The app finds the supplier, so they can be told.',
         'The supervisor closes the problem when it is dealt with.',
       ),
+    farmers:
+      p('The people who grow the wood.')
+      + list('Register a farmer under the <b>supplier</b> he provides wood to.', 'A supplier who grows wood himself is ticked <b>also a farmer</b> in Suppliers and appears here too.', 'When a truck is received, choose who grew the wood. <b>Open</b> a farmer to see his loads and bags.'),
     log:
       p('Everything everyone did, newest first, from every device.')
       + list('Pick a person, an area or a period, or search.', '<b>Download CSV</b> saves what is shown.', 'Nothing here can be changed.'),

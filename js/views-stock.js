@@ -652,7 +652,7 @@
         ${UI.field('Size (bags)', UI.input('capacityBags', { type: 'number', min: 1, value: bay ? (bay.capacityBags || 200) : (Number(Store.settings().bayCapacityBags) || 200), required: true }),
           bay ? `Holds ${holds} bags now. The size is a guide: a bay can be filled past it.` : 'You can change this at any time.')}
         ${UI.field('Note', UI.input('note', { value: bay ? (bay.note || '') : '', placeholder: 'Under the roof, near the gasifier…' }))}`,
-      footer: `${bay ? `<button class="nm-btn danger-ghost" data-act="remove" ${holds ? 'disabled title="Only an empty bay can be removed"' : ''}>Remove bay</button>` : ''}
+      footer: `${bay ? VH.fixButton('bays', bay.id, 'Delete bay', 'nm-btn danger-ghost') : ''}
         <button class="nm-btn" data-close>Cancel</button><button class="nm-btn primary" data-act="save">${bay ? 'Save bay' : 'Add bay'}</button>`,
       onMount(el, close) {
         el.querySelector('[data-act=save]').addEventListener('click', () => {
@@ -683,16 +683,6 @@
             VH.audit('bay.create', 'bay', code, `Size ${cap} bags`);
           }
           UI.toast(bay ? 'Bay saved' : 'Bay added', 'ok');
-          close(); App.refresh();
-        });
-        const rm = el.querySelector('[data-act=remove]');
-        if (rm) rm.addEventListener('click', async () => {
-          if (VH.bagsInBay(bay.id)) return UI.toast('Only an empty bay can be removed', 'warn');
-          const ok = await UI.confirm({ title: `Remove ${bay.code}?`, message: 'The bay disappears from the yard. Its history stays on the deliveries and issues that used it.', confirmText: 'Remove bay' });
-          if (!ok) return;
-          Store.remove('bays', bay.id, 'bay-remove');
-          VH.audit('bay.remove', 'bay', bay.code, `${bay.code} removed`);
-          UI.toast(`${bay.code} removed`, 'ok');
           close(); App.refresh();
         });
       },

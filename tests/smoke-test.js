@@ -32,7 +32,7 @@ vc.on('error', (...a) => console.error('page error:', ...a));
 const SCRIPTS = [
   'js/config.js', 'js/store.js', 'js/domain.js', 'js/firebase.js', 'js/auth.js',
   'js/sync.js', 'js/ui.js', 'js/seed.js', 'js/app.js',
-  'js/views-core.js', 'js/views-stock.js', 'js/views-money.js', 'js/corrections.js', 'js/tutorial.js', 'js/help.js',
+  'js/views-core.js', 'js/views-stock.js', 'js/views-money.js', 'js/farmers.js', 'js/calculator.js', 'js/corrections.js', 'js/tutorial.js', 'js/help.js',
 ];
 
 const pageHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
@@ -262,7 +262,6 @@ function run() {
     const p = Store.all('payments').find((x) => x.paymentNo === 'PAY-2026-0002');
     return p.unitPrice === 300 && p.deductionPct === 15.4 && p.netAmount === 45684;
   });
-  check('the farmer screen is gone', () => !App.routes.farmers);
 
   results.push('\nRECEIVING A TRUCK (end to end)');
   const pending = Store.all('deliveries').find((d) => d.status === 'AWAITING_ACCEPTANCE');
@@ -1099,8 +1098,9 @@ function run() {
     const back = Auth.listUsers().some((x) => x.id === u.id && x.active !== false);
     return gone && back;
   });
-  check('there is no Farmers screen in any menu', () => {
-    return !App.routes.farmers && !App.visibleScreens().includes('farmers') && !/Farmers/.test(window.document.querySelector('.app-shell').textContent);
+  check('the Farmers screen is for people who look after suppliers, not for operators or accounts', () => {
+    return App.routes.farmers && !Domain.can({ role: 'operator' }, 'supplier.write') && !Domain.can({ role: 'accounts' }, 'supplier.write')
+      && Domain.can({ role: 'storekeeper' }, 'supplier.write');
   });
   check('no Sinhala text on any screen', () => {
     for (const r of Object.keys(App.routes)) {
@@ -1178,6 +1178,81 @@ function run() {
     const list = Domain.ASSIGNABLE_ROLES;
     return !list.includes('super_admin') && !list.includes('pending') && list.includes('supervisor');
   });
+
+  results.push('\nFARMERS');
+  closeModals();
+  session('storekeeper', 'chaminda.raj@efpl.org');
+  App.render(); App.navigate('farmers');
+  check('a store keeper sees the Farmers screen', () => /Register a farmer/.test(window.document.querySelector('#view').textContent));
+  const fSup = Store.all('suppliers')[2];
+  App.editFarmer(null, null, fSup.id);
+  window.document.querySelector('.modal [name=name]').value = 'N. Perera';
+  window.document.querySelector('.modal [name=phone]').value = '071 000 0000';
+  window.document.querySelector('.modal [data-act=save]').click();
+  const farmerRec = Store.all('farmers').find((x) => x.name === 'N. Perera');
+  check('a farmer is registered under a supplier, with a code and a log entry', () => farmerRec && farmerRec.supplierId === fSup.id && /^FAR-\d+$/.test(farmerRec.code)
+    && Store.all('audit').some((a) => a.action === 'farmer.create' && a.by === 'chaminda.raj@efpl.org'));
+  closeModals();
+  Store.update('suppliers', fSup.id, { isFarmer: true }, 'test');
+  App.navigate('intake');
+  const supBox = window.document.querySelector('[name=supplierId]');
+  supBox.value = fSup.id; supBox.dispatchEvent(new window.Event('change'));
+  const farmerOptions = () => [...window.document.querySelectorAll('[name=farmerId] option')].map((o) => o.value);
+  check('choosing a supplier offers his farmers and, if he grows wood, his own wood', () => {
+    const o = farmerOptions();
+    return o.includes(farmerRec.id) && o.includes(`self:${fSup.id}`) && !Store.all('farmers').filter((x) => x.supplierId !== fSup.id).some((x) => o.includes(x.id));
+  });
+  check('another supplier does not offer them', () => {
+    const other = Store.all('suppliers').find((x) => x.id !== fSup.id && !x.isFarmer);
+    supBox.value = other.id; supBox.dispatchEvent(new window.Event('change'));
+    return !farmerOptions().includes(farmerRec.id) && !farmerOptions().includes(`self:${fSup.id}`);
+  });
+  check('farmers and splits are written the way the load keeps them', () => {
+    const split = window.VH.farmerSplit([{ farmerId: farmerRec.id, bags: 30 }, { farmerId: `self:${fSup.id}`, bags: 20 }]);
+    const d = { farmerSplit: split };
+    return split.length === 2 && window.VH.farmersText(d).includes('N. Perera (30)') && /the supplier himself\) \(20\)/.test(window.VH.farmersText(d));
+  });
+  closeModals();
+  session('admin', 'kasun.perera@efpl.org');
+  App.render();
+
+  results.push('\nCALCULATOR');
+  check('a calculator button is on the screen for anyone', () => !!window.document.getElementById('calc-fab'));
+  window.document.getElementById('calc-fab').click();
+  const setIn = (name, v) => { const el = window.document.querySelector(`.modal [name="${name}"]`); el.value = String(v); el.dispatchEvent(new window.Event('input', { bubbles: true })); };
+  setIn('tare', 1860); setIn('gross', 8120); setIn('bags', 300);
+  check('weight with wood, empty weight and guessed bags give the moisture', () => {
+    const out = window.document.querySelector('.modal #out-load').textContent;
+    return /6,260 kg/.test(out) && /20\.87 kg/.test(out) && /26\.4%/.test(out) && /Rs 90,000/.test(out) && /If you cannot count the bags/.test(window.document.querySelector('.modal').textContent);
+  });
+  check('without a bag guess it shows what each bag weight would mean', () => {
+    setIn('bags', '');
+    return /Moisture/.test(window.document.querySelector('.modal #what-if').textContent) && /guess the bags/.test(window.document.querySelector('.modal #out-load').textContent);
+  });
+  window.document.querySelector('.modal [data-tool=bag]').click();
+  setIn('kg', 27);
+  check('bag weight and moisture follow each other', () => window.document.querySelector('.modal [name=pct]').value === '40');
+  window.document.querySelector('.modal [data-tool=dry]').click();
+  setIn('now', 30);
+  check('drying time uses the drying rate', () => /\d+ days/.test(window.document.querySelector('.modal #out-dry').textContent));
+  window.document.querySelector('.modal [data-tool=price]').click();
+  setIn('bags', 100); setIn('fill', 92);
+  check('price follows the fill: 92% full is Rs 276 a bag', () => /Rs 276/.test(window.document.querySelector('.modal #out-price').textContent) && /Rs 27,600/.test(window.document.querySelector('.modal #out-price').textContent));
+  window.document.querySelector('.modal [data-tool=veh]').click();
+  setIn('vno', 'sg lh-4521'); setIn('vtare', 1860);
+  window.document.querySelector('.modal #veh-save').click();
+  check('a vehicle\'s empty weight is saved and found again', () => window.Calculator.tareOf('SG LH 4521') === 1860 && window.Calculator.vehicles().length === 1);
+  closeModals();
+  session('storekeeper', 'chaminda.raj@efpl.org');
+  App.render(); App.navigate('intake');
+  check('Receive biomass fills in the empty weight of a saved vehicle', () => {
+    const v = window.document.querySelector('[name=vehicleNo]');
+    v.value = 'SG LH-4521'; v.dispatchEvent(new window.Event('change', { bubbles: true }));
+    return window.document.querySelector('[name=tareKg]').value === '1860';
+  });
+  session('admin', 'kasun.perera@efpl.org');
+  App.render();
+  window.localStorage.removeItem('efpl.calc.v1');
 
   results.push('\nCORRECTIONS (an administrator puts mistakes right)');
   closeModals();
@@ -1308,10 +1383,30 @@ function run() {
           && !!lastLog('delete.payment') && !!lastLog('delete.delivery'));
         closeModals();
         check('every screen still draws after the corrections', () => Object.keys(App.routes).every((r) => { App.navigate(r); return !/Something went wrong/.test(q('#view').textContent); }));
-        session('storekeeper', 'chaminda.raj@efpl.org');
-        App.render(); App.navigate('returns');
-        check('only administrators can correct', () => !q('#view [data-fix]') && (App.correct('bagIssues', Store.all('bagIssues')[0].id), !q('.modal [data-fix-act]')));
-        finish();
+        const live = Store.where('bays', (b) => !b.deleted);
+        const full = live.find((b) => window.VH.bagsInBay(b.id) > 0);
+        const target = live.find((b) => b.id !== full.id);
+        const total = () => Store.where('bays', (b) => !b.deleted).reduce((a, b) => a + window.VH.bagsInBay(b.id), 0);
+        const stockBefore = total(), moved = window.VH.bagsInBay(full.id), targetBefore = window.VH.bagsInBay(target.id);
+        App.correct('bays', full.id);
+        type('why', 'wrong bay'); press('delete');
+        check('a bay holding bags cannot be deleted without choosing where they go', () => !Store.byId('bays', full.id).deleted && /Choose the bay/.test(q('.modal .form-errors').textContent));
+        type('moveTo', target.id); press('delete'); q('.modal [data-ok]').click();
+        setTimeout(() => {
+          check('an administrator deletes a bay and its bags move, with nothing lost', () => Store.byId('bays', full.id).deleted === true
+            && window.VH.bagsInBay(target.id) === targetBefore + moved && total() === stockBefore && /moved to/.test(lastLog('correct.bay').detail) && !!lastLog('delete.bay'));
+          closeModals();
+          session('supervisor', 'nimal.silva@efpl.org');
+          App.render(); App.navigate('bays');
+          const some = Store.where('bays', (b) => !b.deleted)[0];
+          App.openBay(some.id);
+          check('only administrators get a Delete bay button', () => !q('.modal [data-fix=bays]') && (closeModals(), App.editBay(some.id), !q('.modal [data-fix=bays]')));
+          closeModals();
+          session('storekeeper', 'chaminda.raj@efpl.org');
+          App.render(); App.navigate('returns');
+          check('only administrators can correct', () => !q('#view [data-fix]') && (App.correct('bagIssues', Store.all('bagIssues')[0].id), !q('.modal [data-fix-act]')));
+          finish();
+        }, 20);
       }, 20);
     }, 20);
   }, 20);

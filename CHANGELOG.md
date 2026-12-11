@@ -3,6 +3,42 @@
 All notable changes to the EnerFab Biomass Storage system.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.13.0] — 2026-12-11
+
+### Added
+
+* **A calculator button on every screen**, for anyone, any time. Tools: before
+  you buy (weight of the vehicle with the wood, its empty weight and a guess
+  of the bags give the moisture, with a table for other bag weights), bag
+  weight and moisture both ways, drying time, price from the fill, and saved
+  vehicles. Nothing typed is saved as a record.
+* **Saved vehicles**: number and empty weight, kept on the device. Receive
+  biomass fills in the empty weight when the vehicle number matches.
+
+### Changed
+
+* **Only administrators can delete a bay**, even one holding bags: they choose
+  the bay its bags move to, give a reason, and it is logged. The database
+  rules enforce it. **Publish the new `firebase.rules.json`.**
+
+## [1.12.0] — 2026-12-11
+
+**Publish the new `firebase.rules.json` with this version** (store keepers need to register farmers).
+
+### Added
+
+* **Farmers.** A new Farmers screen registers farmers under the supplier they
+  provide wood to (code, name, NIC, phone, village). Open a farmer to see his
+  loads and bags.
+* **Choose the farmer when a truck is received**: one farmer, or several with
+  their bags (they must add up to the bags counted). Optional, so no truck is
+  held up. It shows on the delivery, the receipt and the bag trace.
+* **A supplier who is also a farmer**: tick "also grows wood himself" on the
+  supplier, and "his own wood" is offered on his trucks. He is still the one
+  paid.
+* Administrators can change a load's farmer, and delete or rename a farmer;
+  all of it is logged.
+
 ## [1.11.0] — 2026-11-29
 
 **Publish the new `firebase.rules.json` together with this version.**

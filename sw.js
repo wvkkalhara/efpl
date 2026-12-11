@@ -12,13 +12,13 @@
      - any address inside the app opens the app, and if there is truly
        nothing to show, a page with a "Try again" link appears.
    ===================================================================== */
-const VERSION = 'efpl-biomass-v1.11.0';
+const VERSION = 'efpl-biomass-v1.13.0';
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
   './css/app.css',
   './js/config.js', './js/store.js', './js/domain.js', './js/firebase.js',
   './js/auth.js', './js/sync.js', './js/ui.js', './js/seed.js', './js/app.js',
-  './js/views-core.js', './js/views-stock.js', './js/views-money.js', './js/corrections.js', './js/tutorial.js', './js/help.js', './js/boot.js',
+  './js/views-core.js', './js/views-stock.js', './js/views-money.js', './js/farmers.js', './js/calculator.js', './js/corrections.js', './js/tutorial.js', './js/help.js', './js/boot.js',
   './assets/enerfab-logo.png',
 ];
 

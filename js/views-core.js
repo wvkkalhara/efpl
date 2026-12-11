@@ -788,10 +788,18 @@
               ${UI.field('Supplier', UI.select('supplierId', VH.supplierOptions(), { required: true, placeholder: 'Select supplier…' }), '<span id="sup-count"></span>')}
               ${UI.field('Biomass type', UI.select('biomassType', VH.biomassTypes().map((t) => ({ value: t.id, label: t.label })), { required: true }),
                 Auth.can('settings.write') ? '<button type="button" class="link" id="add-type"><i class="i i-plus"></i>Add another type</button>' : '')}
-              ${UI.field('Vehicle number', UI.input('vehicleNo', { placeholder: 'SG LH-4521', required: true }))}
+              ${UI.field('Vehicle number', UI.input('vehicleNo', { placeholder: 'SG LH-4521', required: true, list: 'saved-vehicles' }) + `<datalist id="saved-vehicles">${(window.Calculator ? window.Calculator.vehicles() : []).map((v) => `<option value="${esc(v.no)}">empty ${esc(v.tare)} kg</option>`).join('')}</datalist>`)}
               ${UI.field('Driver name', UI.input('driverName', { placeholder: 'Full name', required: true }))}
               ${UI.field('Driver NIC', UI.input('driverNic', { placeholder: '781234567V' }))}
               ${UI.field('Weighbridge slip no.', UI.input('weighbridgeSlip', { placeholder: 'WB-8893' }))}
+            </div>
+            <div class="farmer-pick">
+              <div class="grid-3">
+                ${UI.field('Wood grown by (farmer)', UI.select('farmerId', [{ value: '', label: 'Choose the supplier first' }]), '<span id="farmer-hint"></span>')}
+                <div class="field"><span>&nbsp;</span>${Auth.can('supplier.write') ? '<button type="button" class="nm-btn" id="farmer-new"><i class="i i-plus"></i>New farmer</button>' : ''}</div>
+              </div>
+              <label class="check"><input type="checkbox" id="farmer-multi" /> <span>The wood on this truck is from several farmers</span></label>
+              <div id="farmer-rows" hidden></div>
             </div>
           </section>
 
@@ -938,6 +946,11 @@
       bagCountEl.addEventListener('input', () => { fills = []; renderFillInputs(); updateWeigh(); updateFill(); updateSerials(); });
       grossEl.addEventListener('input', updateWeigh);
       tareEl.addEventListener('input', updateWeigh);
+      // a saved vehicle brings its empty weight with it
+      form.querySelector('[name=vehicleNo]').addEventListener('change', (e) => {
+        const saved = window.Calculator ? window.Calculator.tareOf(e.target.value) : null;
+        if (saved && tareEl.value === '') { tareEl.value = saved; updateWeigh(); UI.toast(`Empty weight of ${e.target.value.toUpperCase()}: ${saved} kg, from the saved vehicles`, 'info'); }
+      });
       form.querySelector('[name=outcome]').addEventListener('change', updateFill);
       form.querySelector('[name=serialsText]').addEventListener('input', UI.debounce(updateSerials, 250));
       form.querySelector('#cancel-intake').addEventListener('click', () => { form.reset(); fills = []; renderFillInputs(); updateWeigh(); updateFill(); updateSerials(); });
@@ -1018,6 +1031,8 @@
         if (!data.bagCount || data.bagCount < 1) errors.push({ field: 'Bags', msg: 'Enter the number of bags counted' });
         if (data.bagCount > Store.settings().maxBagsPerDelivery) errors.push({ field: 'Bags', msg: `More than ${Store.settings().maxBagsPerDelivery} bags — split the delivery` });        if (data.outcome === 'OVERRIDE_FULL_PRICE' && !data.fillNote) errors.push({ field: 'Reason', msg: 'A written reason is required to override the price' });
         if (data.bagCount >= 1 && fillsMissing() > 0) errors.push({ field: 'Fill check', msg: `Enter the fill height for every sample bag: ${fillsMissing()} still missing` });
+        const farmers = readFarmers(Number(data.bagCount));
+        if (farmers.error) errors.push({ field: 'Farmers', msg: farmers.error });
         UI.showErrors(form, errors);
         if (errors.length) {
           const first = [0, 1, 2].find((k) => checkStep(k));
@@ -1041,7 +1056,7 @@
           driverNic: data.driverNic || '', weighbridgeSlip: data.weighbridgeSlip || '',
           grossKg: Number(data.grossKg), tareKg: Number(data.tareKg), netKg: w.netKg,
           bagCount: data.bagCount, avgBagKg: D.avgBagWeight(w.netKg, data.bagCount),
-          fillCheck, serials, allocations: [],
+          fillCheck, serials, allocations: [], farmerSplit: farmers.rows,
           status: 'AWAITING_ACCEPTANCE',
           deliveredAt: new Date().toISOString(),
           receivedBy: Auth.current().email,
@@ -1073,11 +1088,67 @@
         else if (q && list.length === 1) supSel.value = list[0].id;       // one match: take it
         form.querySelector('#sup-count').textContent = q ? `${list.length} of ${all.length} suppliers match` : `${all.length} suppliers`;
       };
-      supFind.addEventListener('input', () => fillSuppliers());
+      supFind.addEventListener('input', () => { fillSuppliers(); refreshFarmers(''); });
       supFind.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
       fillSuppliers();
+      /* who grew the wood: one farmer, or several with their bags */
+      const farmerSel = form.querySelector('[name=farmerId]');
+      const multiBox = form.querySelector('#farmer-multi');
+      const rowsBox = form.querySelector('#farmer-rows');
+      let farmerRows = [{ farmerId: '', bags: '' }];
+      const farmerOptionsHtml = (current) => VH.farmerChoices(supSel.value, current).map((o) => `<option value="${esc(o.value)}" ${o.value === current ? 'selected' : ''}>${esc(o.label)}</option>`).join('');
+      const drawFarmerRows = () => {
+        rowsBox.hidden = !multiBox.checked;
+        farmerSel.closest('.field').hidden = multiBox.checked;
+        if (!multiBox.checked) return;
+        rowsBox.innerHTML = `${farmerRows.map((r, i) => `<div class="grid-3 farmer-row">
+            <label class="field"><span>Farmer ${i + 1}</span><select class="nm-input" data-frow="${i}">${farmerOptionsHtml(r.farmerId)}</select></label>
+            <label class="field"><span>Bags from him</span><input class="nm-input" type="number" min="1" data-fbags="${i}" value="${esc(r.bags)}" /></label>
+            <div class="field"><span>&nbsp;</span>${farmerRows.length > 1 ? `<button type="button" class="nm-btn tiny" data-fdel="${i}">Remove</button>` : ''}</div>
+          </div>`).join('')}<button type="button" class="nm-btn tiny" id="farmer-add-row"><i class="i i-plus"></i>Another farmer</button>
+          <p class="muted small" id="farmer-sum"></p>`;
+        const sum = () => {
+          const total = farmerRows.reduce((a, r) => a + (Number(r.bags) || 0), 0);
+          const bags = Number(bagCountEl.value) || 0;
+          rowsBox.querySelector('#farmer-sum').innerHTML = `${total} of ${bags || '?'} bags placed${bags && total !== bags ? ' <span class="t-warn">They must add up to the bags counted.</span>' : ''}`;
+        };
+        UI.$$('[data-frow]', rowsBox).forEach((el) => el.addEventListener('change', () => { farmerRows[Number(el.dataset.frow)].farmerId = el.value; }));
+        UI.$$('[data-fbags]', rowsBox).forEach((el) => el.addEventListener('input', () => { farmerRows[Number(el.dataset.fbags)].bags = el.value; sum(); }));
+        UI.$$('[data-fdel]', rowsBox).forEach((el) => el.addEventListener('click', () => { farmerRows.splice(Number(el.dataset.fdel), 1); drawFarmerRows(); }));
+        rowsBox.querySelector('#farmer-add-row').addEventListener('click', () => { farmerRows.push({ farmerId: '', bags: '' }); drawFarmerRows(); });
+        sum();
+      };
+      const refreshFarmers = (keep) => {
+        const current = keep !== undefined ? keep : farmerSel.value;
+        farmerSel.innerHTML = farmerOptionsHtml(current);
+        const n = Store.where('farmers', (x) => x.supplierId === supSel.value).length;
+        const sup = Store.byId('suppliers', supSel.value);
+        form.querySelector('#farmer-hint').textContent = supSel.value ? `${n} farmer${n === 1 ? '' : 's'} registered${sup && sup.isFarmer ? ', and the supplier grows wood himself' : ''}` : '';
+        farmerRows = [{ farmerId: '', bags: '' }];
+        drawFarmerRows();
+      };
+      /** What to save for the farmers, or an error message. */
+      const readFarmers = (bagCount) => {
+        if (!multiBox.checked) return { rows: farmerSel.value ? VH.farmerSplit([{ farmerId: farmerSel.value, bags: bagCount }]) : [] };
+        const rows = farmerRows.filter((r) => r.farmerId || r.bags);
+        if (rows.some((r) => !r.farmerId || !(Number(r.bags) > 0))) return { error: 'Choose the farmer and the bags for every row' };
+        if (new Set(rows.map((r) => r.farmerId)).size !== rows.length) return { error: 'The same farmer is chosen twice' };
+        if (rows.reduce((a, r) => a + Number(r.bags), 0) !== Number(bagCount)) return { error: 'The farmers\' bags must add up to the bags counted' };
+        return { rows: VH.farmerSplit(rows) };
+      };
+      supSel.addEventListener('change', () => refreshFarmers(''));
+      multiBox.addEventListener('change', drawFarmerRows);
+      bagCountEl.addEventListener('input', () => { if (multiBox.checked) drawFarmerRows(); });
+      const farmerNew = form.querySelector('#farmer-new');
+      if (farmerNew) farmerNew.addEventListener('click', () => {
+        if (!supSel.value) return UI.toast('Choose the supplier first', 'warn');
+        App.editFarmer(null, (rec) => { refreshFarmers(rec.id); }, supSel.value);
+      });
+      form.querySelector('#cancel-intake').addEventListener('click', () => setTimeout(() => { multiBox.checked = false; refreshFarmers(''); }, 0));
+      refreshFarmers('');
+
       const supNew = form.querySelector('#sup-new');
-      if (supNew) supNew.addEventListener('click', () => App.editSupplier(null, (rec) => { supFind.value = ''; fillSuppliers(rec.id); }));
+      if (supNew) supNew.addEventListener('click', () => App.editSupplier(null, (rec) => { supFind.value = ''; fillSuppliers(rec.id); refreshFarmers(''); }));
 
       /* Draft: what has been typed is kept on this device until the load is
          registered or cleared. Printing on a phone or tablet sends the
@@ -1118,6 +1189,7 @@
           if (el.name in v && el.name !== 'netKg' && v[el.name] !== undefined) el.value = v[el.name];
         });
         if (v.supplierId && [...supSel.options].some((o) => o.value === v.supplierId)) supSel.value = v.supplierId;
+        refreshFarmers(v.farmerId || '');
         fills = Array.isArray(draft.fills) ? draft.fills.map((n) => (n === null || n === undefined ? undefined : Number(n))) : [];
         renderFillInputs(); updateWeigh(); updateFill(); updateSerials();
         showStep(Number(draft.step) || 0, true);
@@ -1168,7 +1240,7 @@
           rowKey: (r) => r.id,
           columns: [
             { label: 'Receipt', render: (r) => `<b>${esc(r.receiptNo)}</b><div class="muted small">${esc(dOnly(r.deliveredAt))}</div>` },
-            { label: 'Supplier', render: (r) => `${esc(supplierName(r.supplierId))}<div class="muted small">${esc(r.vehicleNo || '')}</div>` },
+            { label: 'Supplier', render: (r) => `${esc(supplierName(r.supplierId))}<div class="muted small">${esc(r.vehicleNo || '')}</div>${VH.farmersText(r) ? `<div class="small">Farmer: ${esc(VH.farmersText(r))}</div>` : ''}` },
             { label: 'Type', render: (r) => esc(typeLabel(r.biomassType)) },
             { label: 'Bags', cls: 'num', render: (r) => (r.bagCount || 0).toLocaleString() },
             { label: 'Net kg', cls: 'num', render: (r) => (r.netKg || 0).toLocaleString() },
@@ -1219,6 +1291,8 @@
           <div class="nm-inset pad-sm">
             <h4>Supplier</h4>
             <p><b>${esc(sup.name || '—')}</b><br/><span class="muted">${esc(sup.code || '')} · ${esc(sup.phone || '')}</span></p>
+            <h4>Wood grown by</h4>
+            <p>${VH.farmersText(d) ? esc(VH.farmersText(d)) : '<span class="muted">Not recorded</span>'}</p>
             <h4>Vehicle</h4>
             <p>${esc(d.vehicleNo || '—')}<br/><span class="muted">${esc(d.driverName || '')} ${d.driverNic ? `· ${esc(d.driverNic)}` : ''}</span></p>
           </div>
@@ -1579,6 +1653,7 @@
     const html = `${VH.printHeader('Biomass receipt', `Receipt ${d.receiptNo} · ${dt(d.deliveredAt)}`)}
       <table>
         <tr><th>Supplier</th><td>${esc(sup.code)} · ${esc(sup.name)}</td><th>Vehicle</th><td>${esc(d.vehicleNo || '')}</td></tr>
+        ${VH.farmersText(d) ? `<tr><th>Wood grown by</th><td colspan="3">${esc(VH.farmersText(d))}</td></tr>` : ''}
         <tr><th>Driver</th><td>${esc(d.driverName || '')}</td><th>Weighbridge slip</th><td>${esc(d.weighbridgeSlip || '')}</td></tr>
         <tr><th>Biomass</th><td>${esc(typeLabel(d.biomassType))}</td><th>Bags</th><td>${d.bagCount}</td></tr>
         <tr><th>Gross</th><td>${kg(d.grossKg)}</td><th>Tare</th><td>${kg(d.tareKg)}</td></tr>
@@ -1671,6 +1746,7 @@
             <div class="trace-grid">
               <div><span class="muted small">Supplier</span><b>${r.supplier ? esc(`${r.supplier.code} · ${r.supplier.name}`) : '—'}</b></div>
 
+              <div><span class="muted small">Wood grown by</span><b>${r.delivery && VH.farmersText(r.delivery) ? esc(VH.farmersText(r.delivery)) : '—'}</b></div>
               <div><span class="muted small">Issue round</span><b>${r.issue ? `Round ${r.issue.roundNo} · ${esc(dOnly(r.issue.issuedAt))}` : '—'}</b></div>
               <div><span class="muted small">Receipt</span><b>${r.delivery ? esc(r.delivery.receiptNo) : '—'}</b></div>
               <div><span class="muted small">Bay</span><b>${bag.bayCode ? esc(bag.bayCode) : '—'}</b></div>

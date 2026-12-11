@@ -109,13 +109,14 @@
           if (!can()) return UI.toast('Only an administrator can delete records', 'danger');
           const reason = why();
           if (!reason) return fail(['Write why it is being deleted']);
-          const blocked = spec.remove.check && spec.remove.check();
+          const values = Object.fromEntries(fields.map((f) => [f.key, read(f.key)]));
+          const blocked = spec.remove.check && spec.remove.check(values);
           if (blocked) return fail([blocked]);
           const ok = await UI.confirm({ title: `Delete ${spec.ref}?`, message: spec.remove.warning, confirmText: 'Delete' });
           if (!ok) return;
           // the log keeps what the record said before it went
           const was = fields.map((f) => `${f.label}: ${shown(f, initial[f.key])}`).join('; ');
-          spec.remove.run(reason);
+          spec.remove.run(reason, values);
           Store.update(coll, id, { deletedBy: me(), deleteReason: reason }, 'correction');
           Store.remove(coll, id, 'correction');
           VH.audit(`delete.${spec.kind}`, spec.kind, id, `${spec.ref} deleted · why: ${reason} · it said: ${was}`);
@@ -440,6 +441,7 @@
         { key: 'grossKg', label: 'Gross (kg)', type: 'number', step: '0.01', value: d.grossKg },
         { key: 'tareKg', label: 'Tare (kg)', type: 'number', step: '0.01', value: d.tareKg },
         { key: 'bagCount', label: 'Bags counted', type: 'number', value: d.bagCount },
+        ...((d.farmerSplit || []).length > 1 ? [] : [{ key: 'farmerId', label: 'Wood grown by (farmer)', type: 'select', options: VH.farmerChoices(d.supplierId, ((d.farmerSplit || [])[0] || {}).farmerId), value: ((d.farmerSplit || [])[0] || {}).farmerId || '' }]),
         { key: 'fills', label: 'Fill check: % full of each sample bag', value: (fc.fills || []).join(' '), hint: 'Numbers with a space between.' },
         { key: 'deliveredAt', label: 'Arrived', type: 'datetime', value: toLocal(d.deliveredAt) },
         { key: 'notes', label: 'Notes', value: d.notes },
@@ -464,6 +466,9 @@
           driverNic: v.driverNic, weighbridgeSlip: v.weighbridgeSlip, grossKg: Number(v.grossKg), tareKg: Number(v.tareKg),
           netKg, bagCount, avgBagKg: D.avgBagWeight(netKg, bagCount), notes: v.notes, deliveredAt: dateFrom(v.deliveredAt, d.deliveredAt),
         };
+        if ('farmerId' in v && (changed('farmerId') || changed('bagCount'))) {
+          patch.farmerSplit = v.farmerId ? VH.farmerSplit([{ farmerId: v.farmerId, bags: bagCount }]) : [];
+        }
         let newFill = null;
         if (changed('fills') || changed('bagCount')) {
           const fills = v.fills.split(/[\s,;]+/).filter(Boolean).map(Number);
@@ -625,6 +630,55 @@
     };
   }
 
+  function bay(b) {
+    const holds = VH.bagsInBay(b.id);
+    const others = bayChoices().filter((x) => x.value !== b.id);
+    return {
+      kind: 'bay', ref: b.code,
+      intro: holds ? `${b.code} holds ${holds} bags. Choose the bay they move to, then press Delete.` : `${b.code} is empty. Press Delete to remove it.`,
+      fields: [{ key: 'moveTo', label: holds ? 'Move its bags to' : 'Move bags to (nothing to move)', type: 'select', value: '',
+        options: [{ value: '', label: holds ? 'Choose a bay…' : 'No bags to move' }].concat(others) }],
+      save() { return ['To change the bay itself, use "Edit bay". To remove it, press Delete.']; },
+      remove: {
+        warning: holds ? `${b.code} disappears and its ${holds} bags, with their history, move to the bay you chose.` : `${b.code} disappears from the yard.`,
+        check: (v) => (holds && !v.moveTo ? 'Choose the bay the bags move to' : ''),
+        run(why, v) {
+          const t = v.moveTo ? Store.byId('bays', v.moveTo) : null;
+          if (!t) return;
+          for (const d of Store.where('deliveries', (x) => (x.allocations || []).some((a) => a.bayId === b.id))) {
+            const merged = [];
+            for (const a of d.allocations) {
+              const to = a.bayId === b.id ? { bayId: t.id, bayCode: t.code, bags: a.bags } : a;
+              const same = merged.find((m) => m.bayId === to.bayId);
+              if (same) same.bags = num(same.bags) + num(to.bags); else merged.push(Object.assign({}, to));
+            }
+            Store.update('deliveries', d.id, { allocations: merged }, 'correction');
+          }
+          for (const u of Store.where('usageRequests', (x) => x.bayId === b.id)) Store.update('usageRequests', u.id, { bayId: t.id, bayCode: t.code }, 'correction');
+          for (const x of Store.where('bags', (y) => y.bayId === b.id)) touchBag(x, { bayId: t.id, bayCode: t.code });
+          VH.audit('correct.bay', 'bay', b.id, `${b.code}: ${holds} bags moved to ${t.code} before it was deleted · why: ${why}`);
+        },
+      },
+    };
+  }
+
+  function farmer(f) {
+    const loads = VH.farmerTotals(f.id).loads;
+    return {
+      kind: 'farmer', ref: `${f.code} ${f.name}`,
+      intro: 'To change the other details, use "Edit farmer".',
+      fields: [
+        { key: 'name', label: 'Name', value: f.name },
+        { key: 'supplierId', label: 'Provides wood to', type: 'select', options: supplierChoices(f.supplierId), value: f.supplierId },
+      ],
+      save(v) {
+        if (!v.name || !v.supplierId) return ['Enter the name and the supplier'];
+        amend('farmers', f.id, { name: v.name, supplierId: v.supplierId });
+      },
+      remove: { warning: `${f.name} is taken off the farmer list.${loads ? ` The ${loads} loads already recorded keep his name.` : ''}`, run() {} },
+    };
+  }
+
   function supplier(s) {
     const loads = Store.where('deliveries', (d) => d.supplierId === s.id).length;
     return {
@@ -641,7 +695,7 @@
 
   const SPECS = {
     bagIssues: bagIssue, bagReturns: bagRecord, usageRequests: usage, deliveries: delivery,
-    payments: payment, qualityIssues: quality, bags: bag, suppliers: supplier,
+    payments: payment, qualityIssues: quality, bags: bag, suppliers: supplier, farmers: farmer, bays: bay,
   };
 
   App.correct = function (coll, id) {
