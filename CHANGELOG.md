@@ -3,6 +3,12 @@
 All notable changes to the EnerFab Biomass Storage system.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.13.1] — 2026-12-11
+
+### Changed
+
+* **The app now updates itself on every device.** It looks for a new version each time it is opened or comes back to the front, and every 30 minutes while open. When the new files are ready it reloads by itself, waiting until any open form is closed. (Devices on 1.13.0 need one manual close and reopen to get this.)
+
 ## [1.13.0] — 2026-12-11
 
 ### Added
