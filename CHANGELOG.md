@@ -3,6 +3,12 @@
 All notable changes to the EnerFab Biomass Storage system.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.13.6] — 2026-12-11
+
+### Changed
+
+* **A farmer can give wood to any supplier.** The supplier on a farmer is now optional ("usually gives to"). When a truck is received, every farmer is offered, the supplier's usual ones first, and supplier-farmers can be picked on another supplier's truck. Duplicates are now caught by name (and NIC), across all suppliers. The Farmers screen shows how many farmers gave to several suppliers.
+
 ## [1.13.5] — 2026-12-11
 
 ### Fixed

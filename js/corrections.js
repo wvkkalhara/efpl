@@ -669,11 +669,11 @@
       intro: 'To change the other details, use "Edit farmer".',
       fields: [
         { key: 'name', label: 'Name', value: f.name },
-        { key: 'supplierId', label: 'Provides wood to', type: 'select', options: supplierChoices(f.supplierId), value: f.supplierId },
+        { key: 'supplierId', label: 'Usually gives wood to (optional)', type: 'select', options: [{ value: '', label: 'Any supplier' }].concat(supplierChoices(f.supplierId)), value: f.supplierId || '' },
       ],
       save(v) {
-        if (!v.name || !v.supplierId) return ['Enter the name and the supplier'];
-        amend('farmers', f.id, { name: v.name, supplierId: v.supplierId });
+        if (!v.name) return ['Enter the name'];
+        amend('farmers', f.id, { name: v.name, supplierId: v.supplierId || '' });
       },
       remove: { warning: `${f.name} is taken off the farmer list.${loads ? ` The ${loads} loads already recorded keep his name.` : ''}`, run() {} },
     };

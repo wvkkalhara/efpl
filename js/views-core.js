@@ -1121,9 +1121,10 @@
       const refreshFarmers = (keep) => {
         const current = keep !== undefined ? keep : farmerSel.value;
         farmerSel.innerHTML = farmerOptionsHtml(current);
-        const n = Store.where('farmers', (x) => x.supplierId === supSel.value).length;
+        const n = Store.where('farmers', (x) => x.status !== 'INACTIVE').length;
+        const usual = Store.where('farmers', (x) => x.supplierId === supSel.value && x.status !== 'INACTIVE').length;
         const sup = Store.byId('suppliers', supSel.value);
-        form.querySelector('#farmer-hint').textContent = supSel.value ? `${n} farmer${n === 1 ? '' : 's'} registered${sup && sup.isFarmer ? ', and the supplier grows wood himself' : ''}` : '';
+        form.querySelector('#farmer-hint').textContent = supSel.value ? `${n} farmer${n === 1 ? '' : 's'} registered (${usual} usually give to this supplier)${sup && sup.isFarmer ? ', and the supplier grows wood himself' : ''}. Any farmer can give to any supplier.` : '';
         farmerRows = [{ farmerId: '', bags: '' }];
         drawFarmerRows();
       };

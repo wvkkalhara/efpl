@@ -1200,12 +1200,12 @@ function run() {
   const farmerOptions = () => [...window.document.querySelectorAll('[name=farmerId] option')].map((o) => o.value);
   check('choosing a supplier offers his farmers and, if he grows wood, his own wood', () => {
     const o = farmerOptions();
-    return o.includes(farmerRec.id) && o.includes(`self:${fSup.id}`) && !Store.all('farmers').filter((x) => x.supplierId !== fSup.id).some((x) => o.includes(x.id));
+    return o.includes(farmerRec.id) && o.includes(`self:${fSup.id}`) && o.indexOf(farmerRec.id) < o.length;
   });
-  check('another supplier does not offer them', () => {
+  check('a farmer can give to any supplier: another supplier offers him too, and the supplier-farmer', () => {
     const other = Store.all('suppliers').find((x) => x.id !== fSup.id && !x.isFarmer);
     supBox.value = other.id; supBox.dispatchEvent(new window.Event('change'));
-    return !farmerOptions().includes(farmerRec.id) && !farmerOptions().includes(`self:${fSup.id}`);
+    return farmerOptions().includes(farmerRec.id) && farmerOptions().includes(`self:${fSup.id}`) && !farmerOptions().includes(`self:${other.id}`);
   });
   check('farmers and splits are written the way the load keeps them', () => {
     const split = window.VH.farmerSplit([{ farmerId: farmerRec.id, bags: 30 }, { farmerId: `self:${fSup.id}`, bags: 20 }]);

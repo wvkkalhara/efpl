@@ -1,7 +1,9 @@
 /* =====================================================================
    farmers.js — the people who grow the wood.
    ---------------------------------------------------------------------
-   A farmer is registered once, under the supplier he provides wood to.
+   A farmer is registered once. He may name the supplier he usually gives
+   wood to, but he can give to any supplier: every farmer is offered on
+   every truck, the supplier's usual ones first.
    When a truck is received, the store keeper picks who grew the wood
    (one farmer, or several with their bags). A supplier who grows wood
    himself is marked "also a farmer" on his supplier record, and "his own
@@ -37,9 +39,19 @@
   VH.farmerChoices = (supplierId, current) => {
     const sup = Store.byId('suppliers', supplierId) || {};
     const out = [{ value: '', label: supplierId ? 'Not recorded' : 'Choose the supplier first' }];
-    if (supplierId && sup.isFarmer) out.push({ value: OWN + supplierId, label: `${sup.name} (his own wood)` });
-    for (const f of Store.where('farmers', (x) => x.supplierId === supplierId && x.status !== 'INACTIVE').sort((a, b) => a.name.localeCompare(b.name))) {
-      out.push({ value: f.id, label: `${f.code} · ${f.name}` });
+    if (!supplierId) return out;
+    // A farmer can give wood to any supplier, so every farmer is offered.
+    // The ones who usually give to this supplier come first.
+    if (sup.isFarmer) out.push({ value: OWN + supplierId, label: `${sup.name} (his own wood)` });
+    const byName = (a, b) => a.name.localeCompare(b.name);
+    const active = Store.where('farmers', (x) => x.status !== 'INACTIVE');
+    for (const f of active.filter((x) => x.supplierId === supplierId).sort(byName)) out.push({ value: f.id, label: `${f.code} · ${f.name}` });
+    for (const f of active.filter((x) => x.supplierId !== supplierId).sort(byName)) {
+      out.push({ value: f.id, label: `${f.code} · ${f.name}${f.supplierId ? ` (usually ${supName(f.supplierId)})` : ''}` });
+    }
+    // a supplier who grows wood himself may also bring wood through another supplier
+    for (const s of Store.where('suppliers', (x) => x.isFarmer && x.id !== supplierId && x.status !== 'INACTIVE').sort(byName)) {
+      out.push({ value: OWN + s.id, label: `${s.code} · ${s.name} (supplier, his own wood)` });
     }
     if (current && !out.some((o) => o.value === current)) out.push({ value: current, label: VH.farmerName(current) || 'Removed farmer' });
     return out;
@@ -79,7 +91,7 @@
           <div class="toolbar-right">${canWrite ? '<button class="nm-btn primary" id="add-farmer"><i class="i i-plus"></i>Register a farmer</button>' : ''}</div>
         </div>
         <div id="far-table"></div>
-        <p class="muted small">A farmer is registered under the supplier he provides wood to. A supplier who grows wood himself is marked "also a farmer" in <b>Suppliers</b> and appears here too. When a truck is received, choose who grew the wood.</p>`;
+        <p class="muted small">A farmer can give wood to any supplier. The supplier named here is only the one he usually gives to. A supplier who grows wood himself is marked "also a farmer" in <b>Suppliers</b> and appears here too. When a truck is received, choose who grew the wood.</p>`;
 
       const draw = (q) => {
         const all = rows();
@@ -88,13 +100,13 @@
           ${UI.stat('Farmers in total', `${all.length}`, `${all.filter((r) => r.kind === 'farmer').length} registered, ${all.filter((r) => r.kind === 'own').length} supplier himself`)}
           ${UI.stat('Suppliers who are also farmers', `${all.filter((r) => r.kind === 'own').length}`, 'supply their own wood')}
           ${UI.stat('Loads with a farmer recorded', `${Store.where('deliveries', (d) => VH.farmersOf(d).length).length}`, `of ${Store.all('deliveries').length} loads`)}
-          ${UI.stat('Supplier with most farmers', (() => { const c = {}; all.filter((r) => r.kind === 'farmer').forEach((r) => { c[r.supplierId] = (c[r.supplierId] || 0) + 1; }); const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return top ? esc(supName(top[0])) : '—'; })(), '')}`;
+          ${UI.stat('Farmers who gave to several suppliers', `${all.filter((r) => new Set(VH.farmerTotals(r.key).list.map((x) => x.d.supplierId)).size > 1).length}`, 'across their loads')}`;
         view.querySelector('#far-table').innerHTML = UI.table({
           rows: list, rowKey: (r) => r.key, empty: 'No farmers yet. Register the farmers who provide wood to your suppliers.',
           columns: [
             { label: 'Code', render: (r) => `<b class="mono">${esc(r.code || '')}</b>` },
             { label: 'Farmer', render: (r) => `${esc(r.name)}${r.kind === 'own' ? ` ${badge('supplier himself', 'info')}` : ''}<div class="muted small">${esc(r.rec.address || '')}</div>` },
-            { label: 'Provides wood to', render: (r) => esc(r.kind === 'own' ? 'His own loads' : supName(r.supplierId)) },
+            { label: 'Usually gives to', render: (r) => esc(r.kind === 'own' ? 'His own loads' : (r.supplierId ? supName(r.supplierId) : 'Any supplier')) },
             { label: 'Contact', render: (r) => `${esc(r.rec.phone || '—')}<div class="muted small">${esc(r.rec.nic || '')}</div>` },
             { label: 'Loads', cls: 'num', render: (r) => VH.farmerTotals(r.key).loads.toLocaleString() },
             { label: 'Bags', cls: 'num', render: (r) => VH.farmerTotals(r.key).bags.toLocaleString() },
@@ -126,8 +138,8 @@
           <div class="nm-inset pad-sm">
             <h4>${own ? 'Supplier who is also a farmer' : 'Farmer'}</h4>
             <p><b>${esc(rec.name)}</b><br/><span class="muted">${esc(rec.phone || '—')}<br/>${esc(rec.address || '')}<br/>${esc(rec.nic || '')}</span></p>
-            <h4>Provides wood to</h4>
-            <p>${own ? 'His own loads, as a supplier' : esc(supName(rec.supplierId))}</p>
+            <h4>Usually gives to</h4>
+            <p>${own ? 'His own loads, as a supplier' : esc(rec.supplierId ? supName(rec.supplierId) : 'Any supplier')}</p>
             ${rec.note ? `<p class="small"><b>Note:</b> ${esc(rec.note)}</p>` : ''}
           </div>
           <div class="nm-inset pad-sm">
@@ -171,35 +183,34 @@
       body: `<div class="form-errors" role="alert"></div>
         <div class="grid-2">
           ${UI.field('Farmer name', UI.input('name', { value: f ? f.name : '', required: true }))}
-          ${UI.field('Provides wood to (supplier)', UI.select('supplierId', VH.supplierOptions(), { value: f ? f.supplierId : (presetSupplierId || ''), placeholder: 'Select supplier…', required: true }))}
+          ${UI.field('Usually gives wood to (optional)', UI.select('supplierId', VH.supplierOptions(), { value: f ? f.supplierId : (presetSupplierId || ''), placeholder: 'Any supplier' }), 'He can still give to any other supplier.')}
           ${UI.field('NIC', UI.input('nic', { value: f ? f.nic : '', placeholder: '781234567V' }))}
           ${UI.field('Phone', UI.input('phone', { value: f ? f.phone : '', placeholder: '077 123 4567' }))}
           ${UI.field('Address / village', UI.input('address', { value: f ? f.address : '' }))}
           ${UI.field('Status', UI.select('status', [{ value: 'ACTIVE', label: 'Active' }, { value: 'INACTIVE', label: 'Not active' }], { value: f ? (f.status || 'ACTIVE') : 'ACTIVE' }))}
         </div>
         ${UI.field('Note', UI.input('note', { value: f ? f.note : '', placeholder: 'Optional' }))}
-        <p class="muted small">If the supplier grows wood himself, do not register him here: tick "also a farmer" on his supplier record.</p>`,
+        <p class="muted small">If a supplier grows wood himself, do not register him here: tick "also a farmer" on his supplier record.</p>`,
       footer: '<button class="nm-btn" data-close>Cancel</button><button class="nm-btn primary" data-act="save">Save farmer</button>',
       onMount(el, close) {
         el.querySelector('[data-act=save]').addEventListener('click', () => {
           const v = UI.formData(el.querySelector('.modal-body'));
           const errors = [];
           if (!v.name) errors.push('Enter the farmer\'s name');
-          if (!v.supplierId) errors.push('Choose the supplier he provides wood to');
-          const dupe = v.name && Store.where('farmers', (x) => (!f || x.id !== f.id) && x.supplierId === v.supplierId && x.name.trim().toLowerCase() === v.name.toLowerCase())[0];
-          if (dupe) errors.push(`${dupe.code} is already ${dupe.name} under this supplier. Open that farmer instead.`);
+          const dupe = v.name && Store.where('farmers', (x) => (!f || x.id !== f.id) && x.name.trim().toLowerCase() === v.name.toLowerCase() && (!v.nic || !x.nic || x.nic === v.nic))[0];
+          if (dupe) errors.push(`${dupe.code} is already ${dupe.name}. Open that farmer instead (a farmer can give to any supplier).`);
           UI.showErrors(el, errors);
           if (errors.length) return;
           const payload = { name: v.name, supplierId: v.supplierId, nic: v.nic, phone: v.phone, address: v.address, status: v.status, note: v.note };
           let rec = f;
           if (f) {
             const changed = Object.keys(payload).filter((k) => String(f[k] || '') !== String(payload[k] || ''))
-              .map((k) => `${k}: "${k === 'supplierId' ? supName(f[k]) : f[k] || ''}" → "${k === 'supplierId' ? supName(payload[k]) : payload[k] || ''}"`);
+              .map((k) => `${k}: "${k === 'supplierId' ? (f[k] ? supName(f[k]) : 'any') : f[k] || ''}" → "${k === 'supplierId' ? (payload[k] ? supName(payload[k]) : 'any') : payload[k] || ''}"`);
             Store.update('farmers', f.id, payload, 'farmer-update');
             VH.audit('farmer.update', 'farmer', f.id, `${f.code} ${payload.name}${changed.length ? `: ${changed.join('; ')}` : ''}`);
           } else {
             rec = Store.add('farmers', Object.assign({ code: Store.nextCode('farmer', 'FAR') }, payload), 'farmer-create');
-            VH.audit('farmer.create', 'farmer', rec.id, `${rec.code} · ${rec.name} · supplier ${supName(rec.supplierId)}`);
+            VH.audit('farmer.create', 'farmer', rec.id, `${rec.code} · ${rec.name} · usually ${rec.supplierId ? supName(rec.supplierId) : 'any supplier'}`);
           }
           UI.toast(`${rec.code} ${rec.name} saved`, 'ok');
           close();
