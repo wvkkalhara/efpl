@@ -420,7 +420,6 @@
             <span class="bt-foot">
               <span class="bt-check ${checked ? 'is-done' : ''}">${checked ? '✓ Checked today' : x.count ? 'Not checked today' : ''}</span>
               <button class="bt-more" data-bay-chart="${x.bay.id}">Show more</button>
-              ${VH.fixButton('bays', x.bay.id, 'Delete', 'bt-more')}
             </span>
           </div>`;
         }).join('') || '<p class="muted">No bays match this filter.</p>';
