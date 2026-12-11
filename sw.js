@@ -12,7 +12,7 @@
      - any address inside the app opens the app, and if there is truly
        nothing to show, a page with a "Try again" link appears.
    ===================================================================== */
-const VERSION = 'efpl-biomass-v1.13.3';
+const VERSION = 'efpl-biomass-v1.13.4';
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
   './css/app.css',

@@ -571,6 +571,7 @@
       footer: `
         <button class="nm-btn" data-act="history">History</button>
         ${Auth.can('bay.allocate') ? '<button class="nm-btn" data-act="edit">Edit bay</button>' : ''}
+        ${VH.fixButton('bays', bay.id, 'Delete bay', 'nm-btn danger-ghost')}
         ${Auth.can('usage.request') ? `<button class="nm-btn primary" data-act="issue" ${x.count ? '' : 'disabled'}><i class="i i-flame"></i>Ask for bags</button>` : ''}`,
       onMount(el, close) {
         el.addEventListener('click', (e) => {

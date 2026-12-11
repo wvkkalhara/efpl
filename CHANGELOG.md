@@ -3,6 +3,12 @@
 All notable changes to the EnerFab Biomass Storage system.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.13.4] — 2026-12-11
+
+### Changed
+
+* **Delete bay is now in the bay window itself** (tap a bay), next to Edit bay. Admins only.
+
 ## [1.13.3] — 2026-12-11
 
 ### Changed
