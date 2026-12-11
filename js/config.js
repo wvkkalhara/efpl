@@ -8,7 +8,7 @@
    ===================================================================== */
 window.EFPL_CONFIG = {
   appName: 'EnerFab Biomass Storage',
-  version: '1.13.1',
+  version: '1.13.2',
   build: '2026.11',
 
   /* ---- Firebase project (efpl-2feb8) ---- */
