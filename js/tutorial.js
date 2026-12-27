@@ -248,6 +248,7 @@
           if (can('payment.approve')) jobs.push('<b>authorise</b> payments and change deductions');
           if (can('payment.release')) jobs.push('<b>release</b> authorised payments to Head Office');
           if (can('payment.pay')) jobs.push('<b>mark them paid</b>');
+          if (can('payment.hand')) jobs.push('press <b>Paid by hand</b> when you give the money yourself');
           return `${jobs.length ? `Your job: ${jobs.join(', ')}.` : 'You can see every payment.'} {Tap} a payment to open it: the supplier's bank details and a printable payment slip are there.`;
         } },
       ],

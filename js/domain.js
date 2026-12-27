@@ -26,13 +26,13 @@
       'supplier.write', 'delivery.create', 'delivery.accept',
       'bag.generate', 'bag.issue', 'bay.allocate', 'usage.request', 'usage.approve',
       'usage.consume', 'quality.report', 'quality.resolve', 'payment.approve',
-      'payment.release', 'payment.pay', 'returns.write', 'report.read', 'audit.read',
+      'payment.release', 'payment.pay', 'payment.hand', 'returns.write', 'report.read', 'audit.read',
       'user.manage', 'settings.write', 'data.manage', 'record.correct',
     ],
     supervisor: [
       'supplier.write', 'delivery.create', 'delivery.accept',
       'bay.allocate', 'bag.issue', 'usage.request', 'usage.approve', 'quality.report',
-      'quality.resolve', 'payment.approve', 'returns.write', 'report.read',
+      'quality.resolve', 'payment.approve', 'payment.hand', 'returns.write', 'report.read',
     ],
     storekeeper: [
       'supplier.write', 'bag.generate', 'bag.issue', 'delivery.create',
@@ -47,7 +47,7 @@
   /** Plain-words summary shown when an administrator picks a role for someone. */
   const ROLE_INFO = {
     admin: 'Everything: all yard work, payments, people and their jobs, prices and settings.',
-    supervisor: 'Accepts trucks and puts them in bays, takes money off poor loads, approves gasifier requests and payments, closes problems.',
+    supervisor: 'Accepts trucks and puts them in bays, takes money off poor loads, approves gasifier requests and payments, pays by hand, closes problems.',
     storekeeper: 'Receives trucks, looks after the bag store, gives bags to suppliers, keeps the supplier list.',
     operator: 'Asks for bags for the gasifier, weighs and feeds them, counts the empty bags, reports problems.',
     accounts: 'Sends approved payments to Head Office and marks them paid. Sees trucks, suppliers and reports.',
@@ -83,6 +83,7 @@
     { perm: 'payment.approve', group: 'Payments', label: 'Approve payments and change the amount taken off' },
     { perm: 'payment.release', group: 'Payments', label: 'Send payments to Head Office' },
     { perm: 'payment.pay', group: 'Payments', label: 'Mark payments as paid' },
+    { perm: 'payment.hand', group: 'Payments', label: 'Pay a supplier by hand (cash)' },
     { perm: 'supplier.write', group: 'Records', label: 'Add and edit suppliers' },
     { perm: 'report.read', group: 'Records', label: 'See reports' },
   ];
@@ -335,9 +336,9 @@
 
   /* ---------------------------- payments ----------------------------- */
   const PAYMENT_FLOW = {
-    DRAFT: ['PENDING_SUPERVISOR', 'APPROVED'],
-    PENDING_SUPERVISOR: ['APPROVED', 'DRAFT'],
-    APPROVED: ['SENT_TO_HEAD_OFFICE'],
+    DRAFT: ['PENDING_SUPERVISOR', 'APPROVED', 'PAID'],          // PAID straight away = paid by hand
+    PENDING_SUPERVISOR: ['APPROVED', 'DRAFT', 'PAID'],
+    APPROVED: ['SENT_TO_HEAD_OFFICE', 'PAID'],
     SENT_TO_HEAD_OFFICE: ['PAID'],
     PAID: [],
   };
@@ -349,10 +350,16 @@
     PAID: 'Paid',
   };
   const paymentCanGo = (from, to) => (PAYMENT_FLOW[from] || []).includes(to);
+  /** Cash given to the supplier on site, so Head Office must not pay it again. */
+  const paidByHand = (p) => !!p && p.status === 'PAID' && p.paidMethod === 'HAND';
+  const paymentStatusLabel = (p) => (paidByHand(p) ? 'Paid by hand' : PAYMENT_LABEL[p.status] || p.status);
+  /** Paying a payment nobody has approved yet also approves it, so that needs both jobs. */
+  const canPayByHand = (p, may) => !!p && !p.deleted && p.status !== 'PAID' && may('payment.hand')
+    && (!['DRAFT', 'PENDING_SUPERVISOR'].includes(p.status) || may('payment.approve'));
   /** A step in a payment's history, in plain words. */
   const PAYMENT_ACTION = {
     CREATED: 'Created', PENDING_SUPERVISOR: 'Sent to the supervisor', APPROVED: 'Approved',
-    SENT_TO_HEAD_OFFICE: 'Sent to Head Office', PAID: 'Paid', DEDUCTION_SET: 'Amount taken off changed', CORRECTED: 'Corrected by an administrator', DRAFT: 'Draft',
+    SENT_TO_HEAD_OFFICE: 'Sent to Head Office', PAID: 'Paid', PAID_BY_HAND: 'Paid by hand', DEDUCTION_SET: 'Amount taken off changed', CORRECTED: 'Corrected by an administrator', DRAFT: 'Draft',
   };
   const paymentActionLabel = (a) => PAYMENT_ACTION[a] || String(a || '').replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
 
@@ -462,7 +469,7 @@
     round2, sampleSizeFor, evaluateFillCheck, moistureFromWeight, moistureBand,
     moistureCalibration, weightForMoisture, moistureHighPct, MOISTURE_LABEL, moistureTone, applyDeduction, fillPayPerBag, FULL_FROM_PCT,
     driedBagKg, daysSince, moistureReadyPct,
-    weighTruck, avgBagWeight, PAYMENT_FLOW, PAYMENT_LABEL, paymentCanGo, paymentActionLabel,
+    weighTruck, avgBagWeight, PAYMENT_FLOW, PAYMENT_LABEL, paymentCanGo, paymentActionLabel, paidByHand, paymentStatusLabel, canPayByHand,
     bagSerial, serialRange, parseSerialNumber, traceBag, code39SVG,
     money, kg, pct, dt, dOnly, todayISO,
   };

@@ -25,22 +25,22 @@
           ${UI.stat('Not paid yet', money(sum(pipeline)), `${pipeline.length} payment(s)`, pipeline.length ? 'warn' : null)}
           ${UI.stat('Waiting for the supervisor', money(sum(bucket(['PENDING_SUPERVISOR']))), 'to approve', 'warn')}
           ${UI.stat('With Head Office', money(sum(bucket(['SENT_TO_HEAD_OFFICE']))), 'sent for payment')}
-          ${UI.stat('Paid to date', money(sum(bucket(['PAID']))), `${bucket(['PAID']).length} paid`, 'ok')}
+          ${UI.stat('Paid to date', money(sum(bucket(['PAID']))), `${bucket(['PAID']).length} paid${payments.some(D.paidByHand) ? `, ${payments.filter(D.paidByHand).length} by hand` : ''}`, 'ok')}
         </section>
 
         <div class="toolbar">
           <div class="seg">
-            ${['All', 'Draft', 'Waiting for supervisor', 'Approved', 'With Head Office', 'Paid'].map((t, i) => {
-              const map = ['ALL', 'DRAFT', 'PENDING_SUPERVISOR', 'APPROVED', 'SENT_TO_HEAD_OFFICE', 'PAID'];
+            ${['All', 'Draft', 'Waiting for supervisor', 'Approved', 'With Head Office', 'Paid', 'Paid by hand'].map((t, i) => {
+              const map = ['ALL', 'DRAFT', 'PENDING_SUPERVISOR', 'APPROVED', 'SENT_TO_HEAD_OFFICE', 'PAID', 'HAND'];
               return `<button class="seg-btn ${i === 0 ? 'active' : ''}" data-pfilter="${map[i]}">${t}</button>`;
             }).join('')}
           </div>
         </div>
         <div id="payment-table"></div>
-        <p class="muted small">A payment is made when a truck is accepted. The supervisor approves it, it goes to Head Office, then it is marked paid. Open one to see the bank details.</p>`;
+        <p class="muted small">A payment is made when a truck is accepted. The supervisor approves it, it goes to Head Office, then it is marked paid. If you give the money yourself, open it and press Paid by hand. Open one to see the bank details.</p>`;
 
       const draw = (filter) => {
-        const list = filter === 'ALL' ? payments : payments.filter((p) => p.status === filter);
+        const list = filter === 'ALL' ? payments : payments.filter((p) => (filter === 'HAND' ? D.paidByHand(p) : p.status === filter));
         view.querySelector('#payment-table').innerHTML = UI.table({
           rows: list, empty: 'No payments in this state.',
           rowKey: (p) => p.id,
@@ -51,7 +51,7 @@
             { label: 'Price per bag', cls: 'num', render: (p) => money(p.unitPrice) },
             { label: 'Taken off', cls: 'num', render: (p) => (p.deductions ? `<span class="t-danger">${p.deductionPct ? `${p.deductionPct}% · ` : ''}${money(p.deductions)}</span>` : '<span class="muted">—</span>') },
             { label: 'To pay', cls: 'num', render: (p) => `<b>${money(p.netAmount)}</b>` },
-            { label: 'Status', render: (p) => badge(D.PAYMENT_LABEL[p.status] || p.status, UI.statusTone(p.status)) },
+            { label: 'Status', render: (p) => badge(D.paymentStatusLabel(p), UI.statusTone(p.status)) },
             { label: '', cls: 'actions', render: (p) => `<button class="nm-btn tiny" data-pay="${p.id}">Open</button>` },
           ],
         });
@@ -75,6 +75,7 @@
     const canApprove = Auth.can('payment.approve') && ['PENDING_SUPERVISOR', 'DRAFT'].includes(p.status);
     const canRelease = Auth.can('payment.release') && p.status === 'APPROVED';
     const canPay = Auth.can('payment.pay') && p.status === 'SENT_TO_HEAD_OFFICE';
+    const canHand = D.canPayByHand(p, Auth.can);
     const seen = `${p.status}|${p.netAmount}`;      // what this window is showing
 
     // The deduction can be corrected by the supervisor until the payment is authorised.
@@ -109,7 +110,8 @@
           </div>
           <div class="nm-inset pad-sm">
             <h4>Status</h4>
-            <p>${badge(D.PAYMENT_LABEL[p.status] || p.status, UI.statusTone(p.status))}</p>
+            <p>${badge(D.paymentStatusLabel(p), UI.statusTone(p.status))}</p>
+            ${D.paidByHand(p) ? `<p class="small"><b>Money given by ${esc(p.paidByName || p.paidBy)}</b> on ${esc(dt(p.paidAt))}. Head Office must not pay this again.${p.paidNote ? `<br/><span class="muted">${esc(p.paidNote)}</span>` : ''}</p>` : ''}
             <h4>History</h4>
             <ul class="mini-timeline">
               ${(p.history || []).map((h) => `<li><b>${esc(D.paymentActionLabel(h.action))}</b><span class="muted small">${esc(dt(h.at))} · ${esc(h.by)}</span>${h.note ? `<div class="small">${esc(h.note)}</div>` : ''}</li>`).join('') || '<li class="muted">No history.</li>'}
@@ -123,6 +125,7 @@
         ${canApprove ? '<button class="nm-btn primary" data-act="approve">Approve</button>' : ''}
         ${canRelease ? '<button class="nm-btn primary" data-act="release">Send to Head Office</button>' : ''}
         ${canPay ? '<button class="nm-btn primary" data-act="paid">Mark as paid</button>' : ''}
+        ${canHand ? '<button class="nm-btn" data-act="hand">Paid by hand</button>' : ''}
         ${VH.fixButton('payments', p.id, 'Edit', 'nm-btn')}`,
       onMount(el, close) {
         const readBank = VH.wireBankEditor(el);
@@ -139,14 +142,14 @@
           if (!readBank()) return;
           if (!saveBank()) return;
           UI.toast('Bank details saved for this supplier', 'ok');
-          close(); App.refresh(); App.openPayment(p.id);
+          close(); App.refresh(); UI.whenSettled(() => App.openPayment(p.id));
         });
         el.addEventListener('click', (e) => {
           const btn = e.target.closest('[data-act]');
           if (!btn) return;
           const act = btn.dataset.act;
           if (act === 'slip') return App.printPaymentSlip(p.id);
-          if (['approve', 'release', 'paid', 'deduct'].includes(act) && (p.deleted || `${p.status}|${p.netAmount}` !== seen)) {
+          if (['approve', 'release', 'paid', 'deduct', 'hand'].includes(act) && (p.deleted || `${p.status}|${p.netAmount}` !== seen)) {
             UI.toast('This payment was changed on another screen. Check it again.', 'warn', 6000);
             close(); App.refresh();
             if (!p.deleted) UI.whenSettled(() => App.openPayment(p.id));
@@ -157,7 +160,8 @@
             if (!VH.bankReady(Store.byId('suppliers', p.supplierId))) return UI.toast('Add the supplier\'s bank details first (bank and account number)', 'warn');
           }
           if (act === 'invoice') return App.printInvoice(p.deliveryId);
-          if (act === 'deduct') { close(); return App.deductionFlow(p.id); }
+          if (act === 'deduct') { close(); return UI.whenSettled(() => App.deductionFlow(p.id)); }
+          if (act === 'hand') { close(); return UI.whenSettled(() => App.payByHandFlow(p.id)); }     // cash needs no bank details
           const now = new Date().toISOString();
           const who = Auth.current().email;
           const push = (action, note, patch) => {
@@ -178,6 +182,49 @@
             push('PAID', 'Paid', { status: 'PAID', paidAt: now, paidBy: who });
             UI.toast('Marked as paid', 'ok');
           }
+          close(); App.refresh();
+        });
+      },
+    });
+  };
+
+  /** Cash given to the supplier on site: marked paid at once, and Head Office sees it. */
+  App.payByHandFlow = function (id) {
+    const p = Store.byId('payments', id);
+    if (!p) return;
+    if (!D.canPayByHand(p, Auth.can)) return UI.toast('This payment cannot be paid by hand now', 'warn');
+    const seen = `${p.status}|${p.netAmount}`;
+    const me = Auth.current();
+    const approves = ['DRAFT', 'PENDING_SUPERVISOR'].includes(p.status);
+    UI.modal({
+      title: `Paid by hand: ${p.paymentNo}`,
+      body: `<div class="form-errors" role="alert"></div>
+        <p>You are saying <b>${money(p.netAmount)}</b> was given by hand to <b>${esc(p.supplierName || supplierName(p.supplierId))}</b>.</p>
+        ${p.status === 'SENT_TO_HEAD_OFFICE' ? '<p class="t-warn"><b>Head Office already has this payment.</b> Call them first, to be sure they have not paid it.</p>' : ''}
+        ${approves ? '<p class="muted small">This also approves the payment.</p>' : ''}
+        <div class="grid-2" style="margin-top:12px">
+          ${UI.field('Who gave the money', UI.input('paidByName', { value: me.name || me.email }))}
+          ${UI.field('Note or voucher number (if any)', UI.input('paidNote', {}))}
+        </div>`,
+      footer: '<button class="nm-btn" data-close>Cancel</button><button class="nm-btn primary" data-act="save">Yes, paid by hand</button>',
+      onMount(el, close) {
+        el.querySelector('[data-act=save]').addEventListener('click', () => {
+          if (p.deleted || `${p.status}|${p.netAmount}` !== seen) {
+            UI.toast('This payment was changed on another screen. Check it again.', 'warn', 6000);
+            close(); App.refresh(); return;
+          }
+          const name = el.querySelector('[name=paidByName]').value.trim();
+          const extra = el.querySelector('[name=paidNote]').value.trim();
+          UI.showErrors(el, name ? [] : ['Write who gave the money']);
+          if (!name) return;
+          const now = new Date().toISOString();
+          const note = `Money given by ${name}${extra ? ` · ${extra}` : ''}`;
+          Store.update('payments', p.id, Object.assign({
+            status: 'PAID', paidMethod: 'HAND', paidAt: now, paidBy: me.email, paidByName: name, paidNote: extra,
+            history: (p.history || []).concat([{ at: now, by: me.email, action: 'PAID_BY_HAND', note }]),
+          }, approves ? { approvedBy: me.email, approvedAt: now } : {}), 'payment-hand');
+          VH.audit('payment.paid_by_hand', 'payment', p.id, `${p.paymentNo} · ${money(p.netAmount)} · ${note}`);
+          UI.toast('Marked paid by hand. Head Office can see it.', 'ok');
           close(); App.refresh();
         });
       },
@@ -256,7 +303,7 @@
     if (!p) return;
     const d = Store.byId('deliveries', p.deliveryId);
     const f = (Store.byId('suppliers', p.supplierId) || {});
-    const html = `${VH.printHeader('Payment authorisation', `${p.paymentNo} · ${D.PAYMENT_LABEL[p.status]}`)}
+    const html = `${VH.printHeader(D.paidByHand(p) ? 'Paid by hand: do not pay again' : 'Payment authorisation', `${p.paymentNo} · ${D.paymentStatusLabel(p)}`)}
       <table>
         <tr><th>Supplier</th><td>${esc(f.code || '')} · ${esc(f.name || '')}</td><th>Delivery</th><td>${d ? esc(d.receiptNo) : '—'}</td></tr>
         <tr><th>Bags</th><td>${p.bags}</td><th>Unit price</th><td>${money(p.unitPrice)}</td></tr>
@@ -264,7 +311,10 @@
         ${p.deductionReason ? `<tr><th>Reason for deduction</th><td colspan="3">${esc(p.deductionReason)}</td></tr>` : ''}
         <tr><th>To pay</th><td colspan="3"><b>${money(p.netAmount)}</b></td></tr>
       </table>
-      <h2>Pay to</h2>
+      ${D.paidByHand(p) ? `<h2>Paid by hand</h2>
+      <table><tr><th>Money given by</th><td>${esc(p.paidByName || p.paidBy)}</td><th>When</th><td>${esc(dt(p.paidAt))}</td></tr>
+        ${p.paidNote ? `<tr><th>Note</th><td colspan="3">${esc(p.paidNote)}</td></tr>` : ''}</table>` : ''}
+      <h2>${D.paidByHand(p) ? 'Supplier bank details (not used)' : 'Pay to'}</h2>
       <table>
         <tr><th>Account name</th><td>${esc(f.bankAccountName || f.name || '')}</td><th>Account number</th><td>${esc(f.bankAccount || '')}</td></tr>
         <tr><th>Bank</th><td>${esc(f.bankName || f.bank || '')}</td><th>Branch</th><td>${esc(f.bankBranch || '')}</td></tr>
@@ -273,7 +323,7 @@
       <table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Note</th></tr></thead>
         <tbody>${(p.history || []).map((h) => `<tr><td>${esc(dt(h.at))}</td><td>${esc(h.by)}</td><td>${esc(D.paymentActionLabel(h.action))}</td><td>${esc(h.note || '')}</td></tr>`).join('')}</tbody></table>
       <div style="display:flex;gap:20mm;margin-top:14mm">
-        <div class="sign">Prepared by</div><div class="sign">Biomass supervisor</div><div class="sign">Head Office accounts</div>
+        ${D.paidByHand(p) ? '<div class="sign">Supplier: money received</div><div class="sign">Money given by</div>' : '<div class="sign">Prepared by</div><div class="sign">Biomass supervisor</div>'}<div class="sign">Head Office accounts</div>
       </div>`;
     UI.print(html, p.paymentNo);
   };
@@ -409,7 +459,7 @@
             <h4>Recent deliveries</h4>
             <ul class="plain-list">${deliveries.slice(0, 6).map((d) => `<li>${esc(d.receiptNo)} · ${d.bagCount} bags <span class="muted small">${esc(dOnly(d.deliveredAt))}</span></li>`).join('') || '<li class="muted">None.</li>'}</ul>
             <h4>Payments</h4>
-            <ul class="plain-list">${payments.slice(0, 5).map((p) => `<li>${esc(p.paymentNo)} · ${money(p.netAmount)} <span class="muted small">${esc(D.PAYMENT_LABEL[p.status])}</span></li>`).join('') || '<li class="muted">None.</li>'}</ul>
+            <ul class="plain-list">${payments.slice(0, 5).map((p) => `<li>${esc(p.paymentNo)} · ${money(p.netAmount)} <span class="muted small">${esc(D.paymentStatusLabel(p))}</span></li>`).join('') || '<li class="muted">None.</li>'}</ul>
           </div>
         </div>`,
       footer: `${Auth.can('supplier.write') ? '<button class="nm-btn" data-act="edit">Edit supplier</button>' : ''}
@@ -440,7 +490,7 @@
           <td>${d.deductionPct ? `${d.deductionPct}%` : '—'}</td><td>${money(VH.payable(d))}</td></tr>`).join('')}</tbody></table>
       <h2>Payments</h2>
       <table><thead><tr><th>Payment</th><th>Status</th><th>Net</th><th>Date</th></tr></thead>
-        <tbody>${payments.map((p) => `<tr><td>${esc(p.paymentNo)}</td><td>${esc(D.PAYMENT_LABEL[p.status])}</td><td>${money(p.netAmount)}</td><td>${esc(dOnly(p.createdAt))}</td></tr>`).join('')}</tbody></table>`;
+        <tbody>${payments.map((p) => `<tr><td>${esc(p.paymentNo)}</td><td>${esc(D.paymentStatusLabel(p))}</td><td>${money(p.netAmount)}</td><td>${esc(dOnly(p.createdAt))}</td></tr>`).join('')}</tbody></table>`;
     UI.print(html, `Statement ${s.code}`);
   };
 
@@ -1377,7 +1427,7 @@
         }))) || 'No deliveries in this period', 'text/csv'));
         body.querySelector('#csv-payments').addEventListener('click', () => UI.download(`payments-${tag}.csv`, UI.toCSV(r.payments.map((p) => ({
           payment: p.paymentNo, date: dOnly(p.createdAt), supplier: p.supplierName || supplierName(p.supplierId), bags: p.bags, unitPrice: p.unitPrice,
-          gross: p.grossAmount, deductionPct: p.deductionPct || 0, deducted: p.deductions || 0, payable: p.netAmount, stage: D.PAYMENT_LABEL[p.status] || p.status,
+          gross: p.grossAmount, deductionPct: p.deductionPct || 0, deducted: p.deductions || 0, payable: p.netAmount, stage: D.paymentStatusLabel(p),
         }))) || 'No payments in this period', 'text/csv'));
         body.querySelector('#csv-stock').addEventListener('click', () => UI.download(`stock-${D.todayISO()}.csv`, UI.toCSV(r.bayRows), 'text/csv'));
         const csv = (id, name, rows) => body.querySelector(id).addEventListener('click', () => UI.download(`${name}-${tag}.csv`, UI.toCSV(rows) || 'Nothing in this period', 'text/csv'));

@@ -101,6 +101,7 @@
       + list(
         'A payment is made by itself when a truck is accepted.',
         'Then: the supervisor <b>approves</b> it, accounts <b>send it to Head Office</b>, and Head Office <b>pays</b>.',
+        'Gave the money yourself? Open the payment and press <b>Paid by hand</b>. It is marked paid and Head Office does not pay it again.',
         'Tap a payment to see the bank details and print a payment slip.',
       ),
     suppliers:
@@ -136,7 +137,7 @@
       'The fill check result is shown. If the bags were not filled fully, you can take a percent off and say why.',
       'Press <b>Accept and create payment</b>.',
     )],
-    [/^Payment PAY-/, p('One payment to a supplier.') + list('See how it was worked out and where to pay it.', 'Bank details wrong or missing? Press <b>Change bank details</b>, then <b>Save bank details</b>.', 'Press the button for your step: approve, send to Head Office, or mark paid. This needs the bank details.', 'Print the payment slip for Head Office.')],
+    [/^Payment PAY-/, p('One payment to a supplier.') + list('See how it was worked out and where to pay it.', 'Bank details wrong or missing? Press <b>Change bank details</b>, then <b>Save bank details</b>.', 'Press the button for your step: approve, send to Head Office, or mark paid. This needs the bank details.', 'Gave cash? Press <b>Paid by hand</b>. No bank details needed.', 'Print the payment slip for Head Office.')],
     [/^Amount taken off /, p('Change how much is taken off this payment, and why.') + list('Type the percent and the reason. The supplier sees the reason on the slip.')],
     [/^Edit BAY-|^Add a bay$/, p('Name a bay and set its size.') + list('The size is a guide. A bay can hold more if needed.', 'Only an empty bay can be removed.')],
     [/^Edit |^Add a supplier$/, p('A supplier\'s details.') + list('Name and phone are needed.', 'Add the bank, branch and account number, so Head Office can pay them.')],

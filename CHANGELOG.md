@@ -3,6 +3,17 @@
 All notable changes to the EnerFab Biomass Storage system.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.14.0] — 2026-12-27
+
+### Added
+
+* **Paid by hand.** When the supervisor or an administrator gives a supplier cash, they open the payment and press **Paid by hand**, say who gave the money, and add a note if they want. The payment is marked paid at once (and approved, if it was still waiting). Head Office sees "Paid by hand" in the list, under its own tab, on the slip and, for a week, on the home screen, so it is not paid again. No bank details are needed for this step. Other roles can be given the job in Users & roles.
+* **Publish the new database rules** (`firebase.rules.json`) in the Firebase console, or a supervisor's "Paid by hand" will be refused.
+
+### Fixed
+
+* After **Change amount taken off** or **Save bank details** on a payment, closing the next window could jump to the home screen.
+
 ## [1.13.6] — 2026-12-11
 
 ### Changed

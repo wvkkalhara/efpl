@@ -578,7 +578,7 @@
         const at = steps.indexOf(v.status);
         if (at < steps.indexOf('APPROVED')) Object.assign(patch, { approvedBy: null, approvedAt: null });
         if (at < steps.indexOf('SENT_TO_HEAD_OFFICE')) Object.assign(patch, { sentBy: null, sentAt: null });
-        if (v.status !== 'PAID') Object.assign(patch, { paidBy: null, paidAt: null });
+        if (v.status !== 'PAID') Object.assign(patch, { paidBy: null, paidAt: null, paidMethod: null, paidByName: null, paidNote: null });
         else if (!p.paidAt) Object.assign(patch, { paidBy: me(), paidAt: nowISO() });
         amend('payments', p.id, patch);
         if (Store.byId('deliveries', p.deliveryId)) {

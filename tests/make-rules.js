@@ -56,6 +56,7 @@ function collection(rule, { canDelete = false } = {}) {
 
 const MONEY = ['bags', 'unitPrice', 'grossAmount', 'deductionPct', 'deductions', 'netAmount'];
 const open = "(data.child('status').val() === 'PENDING_SUPERVISOR' || data.child('status').val() === 'DRAFT')";
+const byHand = "newData.child('paidMethod').val() === 'HAND'";
 /* A payment only moves forward: waiting → approved → sent → paid. */
 const forward = [
   "(!data.exists())",
@@ -65,11 +66,12 @@ const forward = [
   `(data.child('status').val() === 'SENT_TO_HEAD_OFFICE' && ${to('PAID')})`,
 ].join(' || ');
 const payments = [
-  `((!data.exists() && ${any('delivery.accept', 'payment.approve')}) || (data.exists() && ${any('payment.approve', 'payment.release', 'payment.pay')}))`,
+  `((!data.exists() && ${any('delivery.accept', 'payment.approve')}) || (data.exists() && ${any('payment.approve', 'payment.release', 'payment.pay', 'payment.hand')}))`,
   `(${forward})`,
   step('APPROVED', 'payment.approve'),
   step('SENT_TO_HEAD_OFFICE', 'payment.release'),
-  step('PAID', 'payment.pay'),
+  // paid: by accounts (through the bank), or by hand, which before approval also needs the approver
+  `(!(${to('PAID')}) || data.child('status').val() === 'PAID' || ${may('payment.pay')} || (${byHand} && ${may('payment.hand')} && (!${open} || ${may('payment.approve')})))`,
   // who is paid never changes; how much only while it is waiting for approval
   `(!data.exists() || (${same('supplierId', 'deliveryId')} && ((${same(...MONEY)}) || (${open} && ${any('payment.approve')}))))`,
 ].join(' && ');

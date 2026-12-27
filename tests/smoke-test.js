@@ -801,6 +801,22 @@ function run() {
     const html = printed(() => App.printPaymentSlip(p.id));
     return /Sent to Head Office/.test(html) && !/SENT_TO_HEAD_OFFICE|>CREATED<|>APPROVED</.test(html);
   });
+  check('a waiting payment can be paid by hand, and shows that way to Head Office', () => {
+    closeModals();
+    const p = Store.add('payments', { paymentNo: 'PAY-TEST-HAND', supplierId: acceptedSup.id, deliveryId: 'none', bags: 10, unitPrice: 300, grossAmount: 3000, netAmount: 3000, status: 'PENDING_SUPERVISOR', history: [] }, 'test');
+    App.payByHandFlow(p.id);
+    const m = [...window.document.querySelectorAll('.modal')].pop();
+    m.querySelector('[name=paidNote]').value = 'voucher 12';
+    m.querySelector('[data-act=save]').click();
+    const done = Store.byId('payments', p.id);
+    const slip = printed(() => App.printPaymentSlip(p.id));
+    closeModals();
+    const ok = done.status === 'PAID' && done.paidMethod === 'HAND' && !!done.paidByName && !!done.approvedBy
+      && Domain.paymentStatusLabel(done) === 'Paid by hand' && /do not pay again/.test(slip) && /voucher 12/.test(slip)
+      && !Domain.canPayByHand(done, () => true);
+    Store.remove('payments', p.id, 'test');
+    return ok;
+  });
   check('the invoice and the receipt carry the supplier\'s bank details', () => {
     const inv = printed(() => App.printInvoice(accepted.id));
     const rec = printed(() => App.printReceipt(accepted.id));

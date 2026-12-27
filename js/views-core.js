@@ -474,6 +474,9 @@
       add('payment.release', toRelease, 'info', `${n(toRelease, 'authorised payment', 'authorised payments')} to release to Head Office, worth ${money(sum('APPROVED'))}`, 'payments');
       const toPay = count(pays, 'SENT_TO_HEAD_OFFICE');
       add('payment.pay', toPay, 'info', `${n(toPay, 'payment is', 'payments are')} with Head Office, to mark as paid`, 'payments');
+      // Head Office is told for a week, so cash already given is not paid again from the bank
+      const byHand = pays.filter((p) => D.paidByHand(p) && Date.now() - Date.parse(p.paidAt) < 7 * 864e5);
+      add('payment.release', byHand.length, 'info', `${n(byHand.length, 'payment was', 'payments were')} paid by hand this week (${money(byHand.reduce((a, p) => a + (p.netAmount || 0), 0))}): do not pay again`, 'payments');
       const openQ = count(Store.all('qualityIssues'), 'OPEN');
       add('quality.resolve', openQ, 'danger', `${n(openQ, 'quality issue is', 'quality issues are')} open`, 'quality');
       // the bag store: start it once, then watch the new-bag shelf
@@ -1249,7 +1252,7 @@
             { label: 'Moisture', render: (r) => VH.moistureBadge(r.avgBagKg ? D.moistureFromWeight(r.avgBagKg, Store.settings()) : null) },
             { label: 'Deducted', cls: 'num', render: (r) => (r.deductionPct ? `<span class="t-danger">${r.deductionPct}%</span>` : '<span class="muted">—</span>') },
             { label: 'Status', render: (r) => badge(statusLabel(r.status), statusTone(r.status)) },
-            { label: 'Payment', render: (r) => { const p = VH.paymentFor(r.id); return p ? badge(D.PAYMENT_LABEL[p.status] || p.status, UI.statusTone(p.status)) : '<span class="muted">—</span>'; } },
+            { label: 'Payment', render: (r) => { const p = VH.paymentFor(r.id); return p ? badge(D.paymentStatusLabel(p), UI.statusTone(p.status)) : '<span class="muted">—</span>'; } },
             { label: '', cls: 'actions', render: (r) => `<button class="nm-btn tiny" data-open="${r.id}">Open</button>` },
           ],
         });
@@ -1325,7 +1328,7 @@
         ${d.rejectedReason ? `<p class="small muted"><b>Sent back at the time:</b> ${esc(d.rejectedReason)}</p>` : ''}
         <div class="detail-status">
           ${badge(statusLabel(d.status), statusTone(d.status))}
-          ${p ? badge(`${p.paymentNo} · ${D.PAYMENT_LABEL[p.status]}`, UI.statusTone(p.status)) : ''}
+          ${p ? badge(`${p.paymentNo} · ${D.paymentStatusLabel(p)}`, UI.statusTone(p.status)) : ''}
         </div>`,
       footer: `
         <button class="nm-btn" data-act="print"><i class="i i-printer"></i>Print receipt</button>
@@ -1670,7 +1673,7 @@
       </table>
       <h2>Bag serials</h2>
       <p class="meta">${(d.serials || []).length ? `${d.serials.length} serials: ${esc(d.serials[0])} … ${esc(d.serials[d.serials.length - 1])}` : 'Serials to be captured at acceptance.'}</p>
-      <p class="meta">${p ? `Payment ${esc(p.paymentNo)} · ${esc(D.PAYMENT_LABEL[p.status])} · ${money(p.netAmount)}` : 'Payment not yet generated.'}</p>
+      <p class="meta">${p ? `Payment ${esc(p.paymentNo)} · ${esc(D.paymentStatusLabel(p))} · ${money(p.netAmount)}` : 'Payment not yet generated.'}</p>
       <div style="display:flex;gap:20mm;margin-top:14mm">
         <div class="sign">Supplier signature</div><div class="sign">Store keeper</div><div class="sign">Biomass supervisor</div>
       </div>`;
@@ -1753,7 +1756,7 @@
               <div><span class="muted small">Bay</span><b>${bag.bayCode ? esc(bag.bayCode) : '—'}</b></div>
               <div><span class="muted small">Net weight on truck</span><b>${r.delivery ? kg(r.delivery.netKg) : '—'}</b></div>
               <div><span class="muted small">Gasifier run</span><b>${r.usage ? `${esc(r.usage.id.slice(-5))} · ${r.usage.avgBagKg} kg avg` : 'not consumed'}</b></div>
-              <div><span class="muted small">Payment</span><b>${r.payment ? `${esc(r.payment.paymentNo)} · ${esc(D.PAYMENT_LABEL[r.payment.status])}` : '—'}</b></div>
+              <div><span class="muted small">Payment</span><b>${r.payment ? `${esc(r.payment.paymentNo)} · ${esc(D.paymentStatusLabel(r.payment))}` : '—'}</b></div>
             </div>
             ${r.quality.length ? `<div class="trace-quality"><h4>Quality issues on this bag</h4>
               ${r.quality.map((q) => `<p>${badge(q.severity, q.severity === 'HIGH' ? 'danger' : 'warn')} ${esc(q.description)}<br/><span class="muted small">${esc(q.status)}</span></p>`).join('')}</div>` : ''}
